@@ -147,9 +147,8 @@ pip install -r requirements.txt
 cp .env.example .env
 nano .env
 
-# 5. Inicie a GUI ou o Terminal
+# 5. Inicie a GUI
 python gui.py           # Abre a Interface Gráfica
-python app.py           # Abre no Terminal
 python -m vision.main   # Abre o Metis Vision (packages Vision como módulo)
 ```
 
@@ -182,7 +181,6 @@ OLLAMA_MODEL="qwen2.5-coder:7b"
 
 ```
 Metis/
-├── app.py                     # Ponto de entrada do Agente no Terminal
 ├── gui.py                     # Ponto de entrada da Interface Gráfica (PyQt6)
 ├── requirements.txt           # Dependências do ecossistema Python
 ├── Dockerfile                 # Containerização opcional

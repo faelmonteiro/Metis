@@ -19,7 +19,7 @@ ENV METIS_CONFIG_DIR=/app/.config/metis
 
 COPY --from=builder /install /usr/local
 
-COPY app.py .
+COPY gui.py .
 COPY config_models.json .
 COPY assets ./assets
 COPY agente ./agente
@@ -29,4 +29,4 @@ RUN mkdir -p /app/historico /app/.config/metis \
     && chown -R appuser:appuser /app
 USER appuser
 
-CMD ["python", "app.py"]
+CMD ["python", "gui.py"]

@@ -11,7 +11,7 @@ services:
       - SEARXNG_URL=http://127.0.0.1:8080
     volumes:
       - ./agente:/app/agente
-      - ./app.py:/app/app.py
+      - ./gui.py:/app/gui.py
       # METIS_CONFIG_DIR precisa existir DENTRO do container e conter config_models.json
       # e .env. Sem este mapeamento o app lia/gravava em /root/.config/metis, que não é
       # volume: toda exclusão de servidor era perdida em `docker compose down`.

@@ -2,11 +2,10 @@
 `agente/gui/`; este modulo existe so para preservar os imports antigos.
 
 NAO MOVA NADA DAQUI PARA `agente/ui/`: este arquivo e a camada de
-compatibilidade, e `agente/ui/` tambem serve a TUI.
+compatibilidade.
 
 Quem importa daqui (nao pode quebrar):
   - `gui.py:13`            `from agente.ui.gui_app import main`
-  - `agente/main.py:47`    `from agente.ui.gui_app import main as gui_main`
   - `vision/theme_manager.py`  `build_dynamic_qss` (dentro de try/except:
     se o nome sumir, o Vision perde o QSS do menu em silencio)
   - `tests/test_utils.py`  `format_markdown_to_html`, `toggle_or_focus`
@@ -14,8 +13,8 @@ Quem importa daqui (nao pode quebrar):
     entao se `build_dynamic_qss` levantar, "import agente.ui.gui_app" quebra
     para todos, e nao so para quem usa o nome.
 
-`QSS_STYLE` e avaliado no import de propósito: e o que `vision` e a TUI
-consomem, e avaliar uma vez no import mantem o comportamento anterior ao mover
+`QSS_STYLE` e avaliado no import de propósito: e o que o `vision` consome,
+e avaliar uma vez no import mantem o comportamento anterior ao mover
 `gui_app.py` — antes o `QSS_STYLE` global vivia aqui.
 """
 import os

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 # Quantas execucoes de ferramenta o agente ganha por rodada. E o `max_iterations`
-# que os servicos recebem; o TUI tem o mesmo padrao em `chat_session.py`.
+# que os servicos recebem.
 PASSOS_POR_RODADA = 5
 
 # Quantas vezes a tarefa pode ser retomada antes de o worker desistir sozinho.

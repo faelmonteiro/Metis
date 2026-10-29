@@ -9,7 +9,7 @@ Os mixins NAO sao independentes: compartilham estado de instancia via
 estrutura original preservada — nenhum corpo de metodo mudou.
 
 `agente/ui/gui_app.py` reexporta `MetisMainWindow` e `main` daqui, para
-que `gui.py` e `agente/main.py` continuem importando do mesmo lugar.
+que `gui.py` continua importando do mesmo lugar.
 """
 
 from PyQt6.QtWidgets import (
