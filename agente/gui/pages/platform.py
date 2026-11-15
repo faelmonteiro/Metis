@@ -78,10 +78,12 @@ class PlatformMixin:
         self.active_worker = None
         self.query_queue = []
 
-        # Anexos pendentes
+        # Anexos pendentes (suporte a múltiplos arquivos)
         self.current_attachment_path = None
         self.current_media_paths = []
         self.current_attachment_text_context = ""
+        self.current_attachments = []  # Lista de anexos: [{"path": ..., "name": ..., "mime": ..., "is_media": bool}]
+        self.attachment_items = []  # Alias para compatibilidade
 
         self.cards = []
         self.selected_card_index = 0

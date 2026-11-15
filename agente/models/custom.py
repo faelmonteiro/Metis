@@ -68,13 +68,20 @@ def add_custom_server(
 
     idx = _find_server_index(config, server_id)
 
-    # Colisão de ID com um provider builtin (ex.: "g4f", "ollama"): mudava o
-    # significado da entrada sem avisar. Rejeita em vez de misturar os dois.
+    # Colisão de ID com um provedor builtin que AINDA EXISTE (ex.: "g4f",
+    # "ollama"): mudava o significado da entrada sem avisar, então rejeita
+    # em vez de misturar os dois. A checagem é contra `builtin_models`
+    # persistido e não contra `BUILTIN_PROVIDER_IDS` fixo: depois que o
+    # provedor embutido é excluído (a entrada sai do config), não há mais
+    # colisão — e o nome fica livre para o usuário cadastrar um servidor
+    # customizado com o mesmo nome de antes.
     if idx < 0 and server_id.strip().lower() in BUILTIN_PROVIDER_IDS:
-        raise ValueError(
-            f"'{server_id}' colide com um provedor embutido. "
-            "Escolha outro nome para o servidor personalizado."
-        )
+        cfg_builtin = {str(k).strip().lower() for k in config.get("builtin_models", {})}
+        if server_id.strip().lower() in cfg_builtin:
+            raise ValueError(
+                f"'{server_id}' colide com um provedor embutido. "
+                "Escolha outro nome para o servidor personalizado."
+            )
 
     # Só grava a chave depois das validações: um cadastro recusado não pode
     # deixar credencial órfã no .env (e em os.environ) para o resto da sessão.
@@ -105,8 +112,9 @@ def add_custom_server(
     else:
         config["custom_servers"].append(server_data)
 
-    # Cadastrar/atualizar desfaz o soft delete: um id que ficou em
-    # `removed_servers` esconderia o servidor recém-criado de todas as listas.
+    # Cadastrar/atualizar limpa o residuo legado de soft delete: um id que
+    # ainda constasse em `removed_servers` esconderia o servidor recém-criado
+    # de todas as listas.
     from .preferences import drop_server_from_removed_list
     drop_server_from_removed_list(config, server_id)
 
@@ -128,9 +136,10 @@ def remove_custom_server(server_id: str) -> bool:
         return False
 
     removed = config["custom_servers"].pop(idx)
-    # Exclusão permanente também desfaz o soft delete: com o id em
-    # `removed_servers`, recriar um servidor com o mesmo nome o trazia de volta
-    # já marcado como removido (e portanto invisível nas listas da GUI).
+    # A exclusão permanente também limpa o resquício legado de soft delete:
+    # com o id ainda em `removed_servers`, recriar um servidor com o mesmo
+    # nome o trazia de volta já marcado como removido (e portanto invisível
+    # nas listas da GUI).
     from .preferences import drop_server_from_removed_list
     drop_server_from_removed_list(config, removed.get("id") or server_id)
     save_config(config)

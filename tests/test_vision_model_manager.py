@@ -83,37 +83,6 @@ class TestVisionModelManager(unittest.TestCase):
             for p in patcher:
                 p.stop()
 
-    def test_removed_servers_filtering(self):
-        mock_cfg = {
-            "builtin_models": {
-                "Gemini": ["gemini-2.0-flash"],
-                "Groq": ["llama-3.3-70b-versatile"],
-                "NVIDIA": ["meta/llama-3.1-70b-instruct"],
-                "Ollama": ["llama3.2:3b"]
-            },
-            "custom_servers": [],
-            "removed_servers": ["gemini", "groq"]
-        }
-        patcher_loader = mock.Mock()
-        patcher_loader.__name__ = "load_models_config"
-        patcher = mock_config(patcher_loader, mock_cfg)
-        try:
-            provs = model_manager.get_providers()
-            self.assertNotIn("Gemini", provs)
-            self.assertNotIn("Groq", provs)
-            self.assertIn("NVIDIA", provs)
-            self.assertIn("Ollama", provs)
-
-            grouped = model_manager.get_grouped_model_list()
-            keys = [g["key"] for g in grouped]
-            self.assertNotIn("gemini", keys)
-            self.assertNotIn("groq", keys)
-            self.assertIn("nvidia", keys)
-            self.assertIn("ollama", keys)
-        finally:
-            for p in patcher:
-                p.stop()
-
     def test_sync_with_metis(self):
         res = model_manager.sync_with_metis()
         self.assertIsInstance(res, dict)

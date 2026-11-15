@@ -42,10 +42,6 @@ from agente.models import (
     set_preference as set_user_setting,
     get_provider_active_model,
     set_provider_active_model,
-    get_removed_servers,
-    is_server_removed,
-    remove_server as remove_provider,
-    restore_server as restore_provider,
     get_env_var,
     save_env_var,
     remove_env_var,
@@ -150,15 +146,12 @@ def get_grouped_model_list() -> List[Dict]:
     cfg = load_models_config()
     grouped = []
     grouped_by_key = {}
-    removed = [str(s).strip().lower() for s in get_removed_servers()]
 
     # 1. Provedores reais em builtin_models do config
     cfg_builtin = cfg.get("builtin_models", {})
     for prov_name, models_list in cfg_builtin.items():
         canon_name = _canonical_provider_name(prov_name)
         prov_key = canon_name.lower()
-        if prov_key in removed or prov_name.lower() in removed:
-            continue
         icon = get_provider_icon(prov_key)
 
         if prov_key not in grouped_by_key:
@@ -227,10 +220,6 @@ def get_flat_model_list() -> List[Tuple[str, str, str]]:
             display_name = f"{icon} {prov_name} • {short_name}"
             items.append((display_name, prov_key, m))
     return items
-
-
-def get_removed_providers() -> List[str]:
-    return get_removed_servers()
 
 
 # Funções de sincronização com o Metis
@@ -432,11 +421,6 @@ __all__ = [
     "set_active_model",
     "get_provider_active_model",
     "set_provider_active_model",
-    "get_removed_servers",
-    "get_removed_providers",
-    "is_server_removed",
-    "remove_provider",
-    "restore_provider",
     "get_env_var",
     "save_env_var",
     "remove_env_var",

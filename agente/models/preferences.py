@@ -67,49 +67,16 @@ def set_provider_active_model(provider: str, model: str) -> None:
     save_config(config)
 
 
-def get_removed_servers() -> list:
-    """Retorna lista de servidores removidos."""
-    config = load_config()
-    return config.get("removed_servers", [])
-
-
-def is_server_removed(server_id: str) -> bool:
-    """Verifica se um servidor está na lista de removidos."""
-    removed = [s.strip().lower() for s in get_removed_servers()]
-    return server_id.strip().lower() in removed
-
-
-def remove_server(server_id: str) -> None:
-    """Marca servidor como removido (soft delete)."""
-    config = load_config()
-    removed = config.get("removed_servers", [])
-    server_lower = server_id.strip().lower()
-    if server_lower not in removed:
-        removed.append(server_lower)
-        config["removed_servers"] = removed
-        save_config(config)
-
-
-def restore_server(server_id: str) -> None:
-    """Restaura servidor removido."""
-    config = load_config()
-    removed = config.get("removed_servers", [])
-    server_lower = server_id.strip().lower()
-    if server_lower in removed:
-        removed.remove(server_lower)
-        config["removed_servers"] = removed
-        save_config(config)
-
-
 def drop_server_from_removed_list(config: Dict, server_id: str) -> bool:
     """
     Tira `server_id` de `config["removed_servers"]`, mutando o dict recebido.
 
-    Usado na exclusão permanente, que é o oposto do soft delete: deixar o id em
-    `removed_servers` fazia o servidor ressuscitar marcado como "removido" (e
-    invisível) quando o usuário recriasse um com o mesmo nome. Opera in-place
-    para que o chamador grave tudo num único `save_config`, sem read-modify-
-    write concorrente.
+    `removed_servers` e apenas um residuo legado (o soft delete que existia
+    antes foi removido: toda exclusao e permanente). Esta funcao limpa ids
+    antigos que ainda porventura constem na lista, para que recriar um
+    servidor com o mesmo nome nao o traga de volta ja marcado como removido
+    (e invisivel nas listas da GUI). Opera in-place para que o chamador grave
+    tudo num único `save_config`, sem read-modify-write concorrente.
 
     Retorna True se a lista mudou.
     """

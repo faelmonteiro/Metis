@@ -77,8 +77,8 @@ class TestUtils(unittest.TestCase):
             remover_modelo_provedor,
         )
         modelos = obter_modelos_provedor("G4F")
-        self.assertIn("gpt-4o-mini", modelos)
-        self.assertIn("gpt-4o", modelos)
+        self.assertIn("gpt-4", modelos)
+        self.assertNotIn("gpt-4o-mini", modelos)
 
         # Adicionar modelo customizado
         adicionar_modelo_provedor("G4F", "test-g4f-custom-model")

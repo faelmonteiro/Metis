@@ -107,7 +107,7 @@ O Metis oferece flexibilidade total para você usar a IA que preferir:
 | **NVIDIA NIM** | Nuvem | `meta/llama-3.2-11b-vision-instruct` | Excelente capacidade visual e precisão técnica |
 | **OpenRouter** | Nuvem | Modelos gratuitos e abertos (`openrouter/free`) | Diversidade de provedores e modelos de ponta |
 | **Ollama** | 100% Local | `qwen2.5-coder:7b`, `llama3.2-vision:11b` | Total privacidade, zero custo, funciona sem internet |
-| **G4F** | Web | `gpt-4o-mini`, `deepseek-r1` | Provedor experimental sem necessidade de API key |
+| **G4F** | Web | `gpt-4` (Yqcloud) | Provedor comunitário experimental; disponibilidade externa pode variar |
 
 ---
 

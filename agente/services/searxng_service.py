@@ -28,10 +28,10 @@ def _obter_urls():
 
 
 def _is_searxng_configured() -> bool:
+    # SearXNG local (http://127.0.0.1:8080) agora é considerado válido:
+    # roda nativo via systemd (searxng.service) — guarda removida em 2026-10-15.
     url = (config.SEARXNG_URL or "").strip()
     if not url:
-        return False
-    if url in {"http://127.0.0.1:8080", "http://localhost:8080"}:
         return False
     return True
 

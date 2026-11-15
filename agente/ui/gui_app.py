@@ -53,7 +53,6 @@ from agente.gui.dialogs.providers import (  # noqa: F401
     CustomServerDialog,
     ModernAddModelDialog,
     ModernRemoveModelDialog,
-    ModernRestoreServerDialog,
 )
 from agente.gui.dialogs.info import (  # noqa: F401
     ModernHelpDialog,
@@ -89,7 +88,7 @@ __all__ = [
     "AgentChecklistWidget", "MenuCardWidget", "AIWorker", "CommandWorker",
     "_constrain_dialog_to_parent", "ModernApisDialog",
     "ModernAgentOptionsDialog", "CustomServerDialog", "ModernAddModelDialog",
-    "ModernRemoveModelDialog", "ModernRestoreServerDialog", "ModernHelpDialog",
+    "ModernRemoveModelDialog", "ModernHelpDialog",
     "ModernStatusDialog", "PassosContinuacaoDialog",
     "PlatformMixin", "DashboardMixin", "SessionsMixin",
     "AppearanceMixin", "OraclesMixin", "DialogsMixin", "AiMixin", "ChatMixin",

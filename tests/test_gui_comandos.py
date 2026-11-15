@@ -36,7 +36,7 @@ def _janela():
 # Metodos que o despacho pode chamar, e o que cada um faz. Nenhum e lido de
 # verdade aqui: sao substituidos por `mock.Mock()`.
 HANDLERS = (
-    "show_apis_dialog", "show_agent_options_dialog", "show_restore_server_dialog",
+    "show_apis_dialog", "show_agent_options_dialog",
     "show_help_dialog", "show_status_dialog", "open_oracles_page",
     "open_appearance_page", "retry_last_query", "export_current_session",
     "handle_menu_action", "open_sessions_page", "open_file_dialog",
@@ -115,8 +115,6 @@ class TestComandosSlash(unittest.TestCase):
             "/opção": "show_agent_options_dialog",
             "/avancado": "show_agent_options_dialog",
             "/agent": "show_agent_options_dialog",
-            "/restaurar": "show_restore_server_dialog",
-            "/reativar": "show_restore_server_dialog",
             "/ajuda": "show_help_dialog",
             "/help": "show_help_dialog",
             "/status": "show_status_dialog",

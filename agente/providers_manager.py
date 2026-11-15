@@ -33,9 +33,6 @@ from agente.models import (
     # Preferences & .env
     get_preference,
     set_preference,
-    get_removed_servers,
-    is_server_removed as _is_server_removed,
-    restore_server,
     purge_server_references,
     drop_server_from_removed_list,
     save_env_var,
@@ -180,15 +177,6 @@ def atualizar_modelo_ativo_servidor(server_id: str, modelo: str) -> None:
     set_server_active_model(server_id, modelo)
 
 
-# Servidores removidos (soft delete)
-def obter_servidores_removidos() -> List[str]:
-    return get_removed_servers()
-
-
-def is_servidor_removido(provedor_ou_id: str) -> bool:
-    return _is_server_removed(provedor_ou_id)
-
-
 def remover_servidor_provedor(provedor_ou_id: str) -> bool:
     """
     Remove permanentemente um provedor ou servidor customizado dos arquivos.
@@ -220,10 +208,10 @@ def remover_servidor_provedor(provedor_ou_id: str) -> bool:
         ]
         changed = changed or len(cfg["custom_servers"]) != antes
 
-    # Exclusão permanente é o oposto do soft delete: o id sai de
-    # `removed_servers` em vez de entrar. Deixá-lo lá fazia a 2ª chamada
-    # devolver True (a guarda de "nada foi removido" era defeated) e, pior,
-    # ressuscitava o provedor já marcado como removido ao recriá-lo.
+    # A exclusão permanente também limpa o residuo legado de soft delete:
+    # deixar o id em `removed_servers` fazia a 2ª chamada devolver True (a
+    # guarda de "nada foi removido" era defeated) e, pior, ressuscitava o
+    # provedor já marcado como removido ao recriá-lo.
     if drop_server_from_removed_list(cfg, val):
         changed = True
 
@@ -235,12 +223,3 @@ def remover_servidor_provedor(provedor_ou_id: str) -> bool:
         purge_server_references(val)
 
     return changed
-
-
-def restaurar_servidor_provedor(provedor_ou_id: str) -> bool:
-    """Restaura um provedor ou servidor removido."""
-    val = (provedor_ou_id or "").strip().lower()
-    if not val:
-        return False
-    restore_server(val)
-    return True

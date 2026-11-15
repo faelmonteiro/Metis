@@ -156,14 +156,51 @@ def test_readd_nao_ressuscita_modelos_do_servidor_removido():
 
 def test_add_com_id_de_provedor_builtin_e_rejeitado():
     """'g4f' como nome customizado mudaria o significado da entrada silenciosamente."""
-    from agente.models.custom import BUILTIN_PROVIDER_IDS
+    # A rejeicao so faz sentido enquanto o builtin existir: garante que ele
+    # consta no config, independente do estado da maquina que roda.
+    cfg = load_config(force_reload=True)
+    builtin = cfg.setdefault("builtin_models", {})
+    builtin.setdefault("G4F", ["gpt-4o-mini"])
+    save_config(cfg)
 
     with pytest.raises(ValueError, match="provedor embutido"):
         add_custom_server(nome="G4F", base_url="https://exemplo.invalid/v1")
 
 
+def test_add_com_id_de_provedor_builtin_excluido_e_permitido():
+    """Depois de excluir o provedor embutido, o nome fica livre.
+
+    A guarda antiga usava um conjunto estatico de ids e rejeitava mesmo
+    quando `builtin_models` ja nao tinha mais a entrada — quem excluia
+    'Groq' e tentava recriar um servidor customizado com o mesmo nome
+    tomava 'colide com um provedor embutido' sem haver colisao nenhuma.
+    """
+    from agente.providers_manager import remover_servidor_provedor
+
+    cfg = load_config(force_reload=True)
+    builtin = cfg.setdefault("builtin_models", {})
+    builtin["Groq"] = ["llama-3.3-70b-versatile"]
+    save_config(cfg)
+    assert remover_servidor_provedor("groq") is True
+    assert "groq" not in {
+        str(k).lower() for k in load_config(force_reload=True).get("builtin_models", {})
+    }
+
+    novo = add_custom_server(nome="Groq", base_url="https://groq.example/v1")
+
+    assert novo["id"] == "groq"
+    assert get_custom_server("groq") is not None
+
+
 def test_cadastro_rejeitado_nao_deixa_segredo_no_env():
     """O .env era gravado antes da validação: recusa deixava credencial órfã."""
+    # A rejeicao de 'G4F' so acontece enquanto o builtin constar do config
+    # (a guarda e contra `builtin_models` persistido, nao contra nomes fixos),
+    # e o config isolado da suíte nasce com `builtin_models` vazio.
+    cfg = load_config(force_reload=True)
+    cfg.setdefault("builtin_models", {})["G4F"] = ["gpt-4o-mini"]
+    save_config(cfg)
+
     with pytest.raises(ValueError):
         add_custom_server(
             nome="G4F",
@@ -177,35 +214,34 @@ def test_cadastro_rejeitado_nao_deixa_segredo_no_env():
 
 
 def test_exclusao_permanente_nao_deixa_marca_em_removed_servers():
-    """Excluir de vez não pode marcar o servidor como 'removido': some da lista."""
-    from agente.models.preferences import get_removed_servers, remove_server
+    """Excluir de vez limpa o id da lista legada de removidos, se ele constar."""
     from agente.providers_manager import remover_servidor_provedor
 
     add_custom_server(nome="Marca", base_url="https://marca.example/v1")
-    remove_server("marca")
-    assert "marca" in get_removed_servers()
+    # Resquício legado: o soft delete antigo gravava o id nesta lista.
+    cfg = load_config(force_reload=True)
+    cfg["removed_servers"] = ["marca"]
+    save_config(cfg)
 
     assert remover_servidor_provedor("marca") is True
 
     cfg = load_config(force_reload=True)
-    persistidos = {r.get("id", "").lower() for r in cfg.get("removed_servers", [])}
-    assert "marca" not in persistidos
-    assert "marca" not in get_removed_servers()
+    restantes = [str(r).lower() for r in cfg.get("removed_servers", [])]
+    assert "marca" not in restantes
 
 
 def test_recadastrar_servidor_antigo_apaga_marca_de_removido():
-    """Recriar o mesmo nome precisa destravar o provedor para a sessão seguinte."""
-    from agente.models.preferences import is_server_removed, remove_server
-
+    """Recriar o mesmo nome precisa limpar o resquício legado da lista."""
     add_custom_server(nome="Volta", base_url="https://volta.example/v1")
-    remove_server("volta")
-    assert is_server_removed("volta") is True
+    cfg = load_config(force_reload=True)
+    cfg["removed_servers"] = ["volta"]
+    save_config(cfg)
 
     add_custom_server(nome="Volta", base_url="https://volta2.example/v1")
 
-    assert is_server_removed("volta") is False
     cfg = load_config(force_reload=True)
-    assert "volta" not in {r.get("id", "").lower() for r in cfg.get("removed_servers", [])}
+    restantes = [str(r).lower() for r in cfg.get("removed_servers", [])]
+    assert "volta" not in restantes
 
 
 def test_exclusao_de_builtin_reporta_se_removeu():
