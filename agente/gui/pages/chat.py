@@ -216,12 +216,17 @@ class ChatMixin:
         self.btn_stop.clicked.connect(self.stop_ai_generation)
         chat_input_layout.addWidget(self.btn_stop)
 
+        # 🎤 do modo voz (VoiceMixin): lado direito, junto do enviar.
+        chat_input_layout.addWidget(self._build_voice_button())
+
         self.btn_send = QPushButton("Consultar ↵")
         self.btn_send.setProperty("class", "PrimaryBtn")
         self.btn_send.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_send.clicked.connect(self.send_chat_message)
         chat_input_layout.addWidget(self.btn_send)
 
+        # O modo voz esconde esta barra inteira e poe a dele no lugar.
+        self._chat_input_layout = chat_input_layout
         return chat_input_layout
 
     def setup_search_ui(self, parent: QWidget):

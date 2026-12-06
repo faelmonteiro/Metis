@@ -245,6 +245,9 @@ class PlatformMixin:
             self.prompt_input.slash_popup.hide()
         if hasattr(self, "chat_input") and self.chat_input.slash_popup:
             self.chat_input.slash_popup.hide()
+        # O modo voz vive no chat: sair da pagina encerra a conversa falada.
+        if index != 1 and getattr(self, "voice_worker", None) is not None:
+            self.stop_voice_mode()
 
         if index == 0:
             QTimer.singleShot(30, self.prompt_input.setFocus)
@@ -371,6 +374,8 @@ class PlatformMixin:
                                     user_b.setMinimumWidth(360)
 
     def closeEvent(self, event):
+        # Sem isso o microfone (parec) e o player seguiriam vivos.
+        self.stop_voice_mode()
         if not self.isMaximized() and not self.isFullScreen():
             w = min(1000, max(780, self.width()))
             h = min(680, max(480, self.height()))

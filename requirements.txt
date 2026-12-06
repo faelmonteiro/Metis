@@ -6,3 +6,7 @@ ddgs>=9.16.0
 PyQt6>=6.6.0
 Pillow>=10.0.0
 mss>=9.0.1
+numpy>=1.24
+# Opcional: ouvido local do modo voz com os modelos do app Handy (Parakeet,
+# Whisper). Sem ele o modo voz funciona; so a opcao "Handy (local)" some.
+# transcribe-cpp>=0.5.2,<0.6

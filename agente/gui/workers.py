@@ -6,6 +6,7 @@ mantem a interface responsiva durante o streaming.
 """
 
 from PyQt6.QtCore import (
+    QObject,
     QThread,
     QSemaphore,
     pyqtSignal,
@@ -433,3 +434,65 @@ class CommandWorker(QThread):
                 self.finished.emit(self.comando, saida)
             except Exception as e:
                 self.error_occurred.emit(str(e))
+
+
+# -----------------------------------------------------------------------------
+class VoiceWorker(QObject):
+    """Ponte entre a `SessaoDeVoz` (threads proprias) e a GUI.
+
+    A sessao chama os callbacks de threads de fundo; aqui cada um vira um
+    sinal Qt. Como o objeto vive na thread principal, a conexao e enfileirada
+    e os slots rodam na thread da GUI.
+
+    Nao e um QThread: a sessao ja gerencia as threads dela (microfone, turnos,
+    fala), e um QThread a mais so esperaria por elas.
+    """
+
+    state_changed = pyqtSignal(str)       # aquecendo/calibrando/ouvindo/pensando/falando/encerrado
+    user_spoke = pyqtSignal(str)          # transcricao do usuario
+    metis_spoke = pyqtSignal(str, bool)   # o que o Metis falou, se foi interrompido
+    error_occurred = pyqtSignal(str)
+    level_changed = pyqtSignal(str, float)  # ("usuario" | "metis", 0..1), ~30/s
+    sentence_started = pyqtSignal(str)      # frase do Metis que comecou a soar (legenda)
+    finished = pyqtSignal()
+
+    def __init__(self, modelo_audio: str, historico: list, ajustes: dict = None,
+                 parent=None, papeis: dict = None):
+        super().__init__(parent)
+        from agente.services.voice_service import criar_sessao_do_config
+
+        self.sessao = criar_sessao_do_config(
+            modelo_audio=modelo_audio,
+            historico=historico,
+            ajustes=ajustes,
+            papeis=papeis,
+            ao_estado=self._ao_estado,
+            ao_usuario=self.user_spoke.emit,
+            ao_metis=self.metis_spoke.emit,
+            ao_erro=self.error_occurred.emit,
+            ao_nivel=self.level_changed.emit,
+            ao_frase=self.sentence_started.emit,
+        )
+
+    def _ao_estado(self, estado: str):
+        self.state_changed.emit(estado)
+        if estado == "encerrado":
+            self.finished.emit()
+
+    def start(self):
+        self.sessao.iniciar()
+
+    def stop(self):
+        self.sessao.parar()
+
+    def interrupt(self):
+        self.sessao.interromper()
+
+    def set_muted(self, mudo: bool):
+        self.sessao.silenciar(mudo)
+
+    def set_setting(self, chave: str, valor):
+        self.sessao.ajustar(chave, valor)
+
+    def isRunning(self) -> bool:
+        return self.sessao.ativa

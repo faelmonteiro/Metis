@@ -27,8 +27,9 @@ from agente.gui.pages.dialogs import DialogsMixin
 from agente.gui.pages.oracles import OraclesMixin
 from agente.gui.pages.platform import PlatformMixin
 from agente.gui.pages.sessions import SessionsMixin
+from agente.gui.pages.voice import VoiceMixin
 
-class MetisMainWindow(PlatformMixin, DashboardMixin, SessionsMixin, AppearanceMixin, OraclesMixin, DialogsMixin, AiMixin, ChatMixin, QMainWindow):
+class MetisMainWindow(PlatformMixin, DashboardMixin, SessionsMixin, AppearanceMixin, OraclesMixin, DialogsMixin, AiMixin, ChatMixin, VoiceMixin, QMainWindow):
 
     def init_ui(self):
         central_widget = QWidget(self)

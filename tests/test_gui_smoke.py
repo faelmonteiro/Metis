@@ -243,6 +243,17 @@ METODOS_ESPERADOS = frozenset({
     "show_status_dialog", "showEvent", "show_oracle_settings_menu",
     "start_ai_query", "stop_ai_generation", "sync_window_opacity",
     "toggle_or_focus", "process_text_command_or_query",
+    # modo voz (VoiceMixin)
+    "_add_voice_card", "_build_voice_button", "_close_metis_turn",
+    "_on_voice_sentence", "_on_voice_setting", "voice_settings",
+    "_on_voice_error", "_on_voice_finished", "_on_voice_metis",
+    "_on_voice_state", "_on_voice_user", "_show_voice_screen", "toggle_voice_mute",
+    "_voice_session_changed", "choose_voice_model", "show_voice_button_menu",
+    "start_voice_mode", "stop_voice_mode", "toggle_voice_mode",
+    "voice_mode_active", "voice_model", "interrupt_voice",
+    "voice_roles", "ready_voice_roles", "configure_voice_models", "_nome_servidor",
+    "change_voice_models",
+    "_on_voice_level",
 })
 
 
