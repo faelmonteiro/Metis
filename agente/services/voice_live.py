@@ -106,6 +106,7 @@ class SessaoLive:
         ao_frase: Callable[[str], None] = _nada,
         ao_acao: Callable[[str, dict], None] = _nada,
         ao_inicio_fala: Callable[[], None] = _nada,
+        aviso_inicial: Optional[Callable[[], str]] = None,
     ):
         self.api_key = api_key
         self.modelo = modelo.removeprefix("models/")
@@ -147,6 +148,8 @@ class SessaoLive:
         self._ouvido = ""        # transcrição da fala do usuário (turno atual)
         self._dito = ""          # transcrição da fala dela (turno atual)
         self._separador = SeparadorDeFrases()
+        # () -> str: o que dizer ao abrir (bateria, lembrete...; ver agente.avisos).
+        self.aviso_inicial = aviso_inicial
 
     # -- interface igual à SessaoDeVoz -----------------------------------------
     def iniciar(self) -> None:
@@ -220,6 +223,7 @@ class SessaoLive:
                 t.start()
                 self._threads.append(t)
             self._mudar_estado("ouvindo")
+            self._pedir_aviso_inicial()
             reconexoes = 0
             while not self._parar.is_set():
                 fim_normal = self._receber()
@@ -239,6 +243,27 @@ class SessaoLive:
         finally:
             self.parar()
             self._mudar_estado("encerrado")
+
+    def _pedir_aviso_inicial(self) -> None:
+        """Ao abrir, pede ao Live para falar o aviso (bateria baixa, lembrete...).
+
+        O Live só fala pela própria voz, então o aviso vai como texto do
+        "sistema" e ele diz com as palavras dele.
+        """
+        if self.aviso_inicial is None:
+            return
+        try:
+            texto = (self.aviso_inicial() or "").strip()
+        except Exception:  # noqa: BLE001
+            logger.exception("Aviso ao abrir falhou")
+            return
+        if not texto:
+            return
+        self._enviar({"clientContent": {"turns": [{"role": "user", "parts": [{"text": (
+            "[Aviso automático do sistema ao abrir o modo voz; não é fala do usuário.] "
+            "Diga ao usuário só isto, em uma ou duas frases curtas e naturais, e espere "
+            f"ele falar: {texto}"
+        )}]}], "turnComplete": True}})
 
     def _abrir_conexao(self) -> None:
         with self._ws_trava:

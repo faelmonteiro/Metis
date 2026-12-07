@@ -128,6 +128,17 @@ class TestSessaoLive(unittest.TestCase):
     def _estados(self):
         return [e[1] for e in self.eventos if e[0] == "estado"]
 
+    def test_aviso_ao_abrir_vai_como_texto_do_sistema(self):
+        self._sessao(aviso_inicial=lambda: "Antes de tudo: a bateria está em 9%.")
+        self.assertTrue(_esperar(lambda: self.ws.do_tipo("clientContent")))
+        pedido = self.ws.do_tipo("clientContent")[0]
+        self.assertTrue(pedido["turnComplete"])
+        self.assertIn("bateria está em 9%", pedido["turns"][0]["parts"][0]["text"])
+
+    def test_sem_aviso_nao_manda_nada(self):
+        self._sessao(aviso_inicial=lambda: "")
+        self.assertEqual(self.ws.do_tipo("clientContent"), [])
+
     def test_setup_com_ferramentas_voz_e_transcricoes(self):
         self._sessao(voz="Leda", historico=[{"role": "user", "content": "meu nome é Rafa"}])
         setup = self.ws.do_tipo("setup")[0]

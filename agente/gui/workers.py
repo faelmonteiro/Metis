@@ -486,6 +486,9 @@ class VoiceWorker(QObject):
             ao_acao=self._ao_acao,
             ao_inicio_fala=self.speech_started.emit,
         )
+        # Ao abrir, ela avisa o que importa (bateria, lembrete...): sem nada em segundo plano.
+        from agente.avisos import avisos_ao_abrir
+        self.sessao.aviso_inicial = avisos_ao_abrir
 
     def _ao_estado(self, estado: str):
         self.state_changed.emit(estado)

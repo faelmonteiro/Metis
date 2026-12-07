@@ -1473,6 +1473,7 @@ class SessaoDeVoz:
         executar_acao: Optional[Callable[[str, dict], str]] = None,
         ao_acao: Callable[[str, dict], None] = _nada,
         ao_inicio_fala: Callable[[], None] = _nada,
+        aviso_inicial: Optional[Callable[[], str]] = None,
     ):
         self.cliente = cliente
         # O detector percebeu que o usuário começou a falar (VAD, não volume):
@@ -1511,6 +1512,9 @@ class SessaoDeVoz:
         self._rtf = 1.4  # tempo de geração / duração do áudio (medido na CPU)
         self._surdo_ate = 0.0
         self._mudo = threading.Event()      # usuário silenciou o microfone
+        self._calibrado = threading.Event()
+        # () -> str: o que dizer ao abrir (bateria, lembrete...; ver agente.avisos).
+        self.aviso_inicial = aviso_inicial
 
     # -- ciclo de vida -------------------------------------------------------
     def iniciar(self) -> None:
@@ -1575,6 +1579,7 @@ class SessaoDeVoz:
             t_mic = threading.Thread(target=self._laco_microfone, name="metis-voz-mic", daemon=True)
             t_mic.start()
             self._threads.append(t_mic)
+            self._dizer_aviso_inicial()
             self._laco_principal()
         except Exception as e:  # noqa: BLE001 - qualquer falha encerra a sessão com aviso
             logger.exception("Falha no modo voz")
@@ -1595,6 +1600,7 @@ class SessaoDeVoz:
             amostra.append(q)
         limiar = self.detector.calibrar(amostra)
         logger.info("Voz: ruído %.0f, limiar %.0f", self.detector.ruido, limiar)
+        self._calibrado.set()
         self.ao_estado("ouvindo")
 
         while not self._parar.is_set():
@@ -1637,6 +1643,42 @@ class SessaoDeVoz:
                 self._falas.put(ev.pcm)
 
     # -- turnos --------------------------------------------------------------
+    def _dizer_aviso_inicial(self) -> None:
+        """Ao abrir, fala o que importa agora (bateria baixa, lembrete...), se houver.
+
+        Espera a calibração do microfone: falando antes, o ruído medido seria
+        a própria voz dela. Sem IA no meio: a frase vem pronta.
+        """
+        if self.aviso_inicial is None:
+            return
+        try:
+            texto = (self.aviso_inicial() or "").strip()
+        except Exception:  # noqa: BLE001
+            logger.exception("Aviso ao abrir falhou")
+            return
+        if not texto or not self._calibrado.wait(5) or self._parar.is_set():
+            return
+        self._interromper.clear()
+        self._ocupado.set()
+        frases: "queue.Queue[Optional[str]]" = queue.Queue()
+        faladas: list[str] = []
+        separador = SeparadorDeFrases()
+        for frase in separador.alimentar(texto) + separador.finalizar() or [texto]:
+            frases.put(frase)
+        frases.put(None)
+        try:
+            self._falar(frases, faladas)
+        finally:
+            self._falando.clear()
+            self._ocupado.clear()
+            self._resetar_detector.set()
+            if not self._parar.is_set():
+                self.ao_estado("ouvindo")
+        dito = " ".join(faladas).strip()
+        if dito:
+            self.historico.append({"role": "assistant", "content": dito})
+            self.ao_metis(dito, self._interromper.is_set())
+
     def _laco_principal(self) -> None:
         while not self._parar.is_set():
             try:
