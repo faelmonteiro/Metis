@@ -405,40 +405,45 @@ def extrair_texto(p: Path) -> str:
 
 
 PROMPT_RESUMO = (
-    "Você recebe o conteúdo de um arquivo do usuário. Responda em português do Brasil, "
+    "Você recebe o conteúdo de um arquivo ou página que o usuário quer entender. Responda em português do Brasil, "
     "para ser FALADO: até 6 frases, sem listas nem markdown. Se houver uma pergunta, "
     "responda a ela usando só o arquivo; se não, resuma o principal (do que se trata, "
     "pontos importantes, datas e valores). Não invente o que não está no texto."
 )
 
 
-def ler_documento(arquivo: str, pergunta: str = "", onde: str = "") -> str:
-    p = _um_arquivo(arquivo, onde)
-    if p.is_dir():
-        raise ErroDeAcao("isso é uma pasta, não um arquivo")
-    texto = re.sub(r"[ \t]+", " ", extrair_texto(p))
+def resumir_texto(origem: str, texto: str, pergunta: str = "") -> str:
+    """Texto curto volta inteiro (a IA da conversa resume); longo, o cérebro
+    resume numa chamada à parte, lendo só até `MAX_LEITURA` caracteres.
+    `origem` é como a fala se refere ao texto ("~/x.pdf", "a página Y")."""
+    texto = re.sub(r"[ \t]+", " ", texto or "")
     texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
     if not texto:
-        return f"{_curto(p)} está vazio."
+        return f"Vazio: {origem}."
     if len(texto) <= MAX_TEXTO_DIRETO:
-        return f"Conteúdo de {_curto(p)}:\n{texto}"
-    cortado = len(texto) > MAX_LEITURA
-    trecho = texto[:MAX_LEITURA]
+        return f"Conteúdo ({origem}):\n{texto}"
     cliente = cerebro()
     if cliente is None:
-        return (f"Começo de {_curto(p)} ({len(texto)} caracteres, mostro só o início):\n"
+        return (f"Começo ({origem}; {len(texto)} caracteres, mostro só o início):\n"
                 f"{texto[:MAX_TEXTO_DIRETO]}")
     pedido = [
         {"role": "system", "content": PROMPT_RESUMO},
-        {"role": "user", "content": f"Arquivo: {p.name}\n"
-                                    f"Pergunta: {pergunta or '(nenhuma: resuma)'}\n\n{trecho}"},
+        {"role": "user", "content": f"Origem: {origem}\n"
+                                    f"Pergunta: {pergunta or '(nenhuma: resuma)'}\n\n{texto[:MAX_LEITURA]}"},
     ]
     try:
         resposta = "".join(cliente.responder_stream(pedido)).strip()
     except Exception as e:  # noqa: BLE001
-        raise ErroDeAcao(f"não consegui resumir o arquivo: {e}") from e
-    aviso = " (li só o começo: o arquivo é grande)" if cortado else ""
-    return f"Sobre {_curto(p)}{aviso}: {resposta}"
+        raise ErroDeAcao(f"não consegui resumir: {e}") from e
+    aviso = " (li só o começo: é grande)" if len(texto) > MAX_LEITURA else ""
+    return f"Resumo ({origem}){aviso}: {resposta}"
+
+
+def ler_documento(arquivo: str, pergunta: str = "", onde: str = "") -> str:
+    p = _um_arquivo(arquivo, onde)
+    if p.is_dir():
+        raise ErroDeAcao("isso é uma pasta, não um arquivo")
+    return resumir_texto(_curto(p), extrair_texto(p), pergunta)
 
 
 ACOES = [
