@@ -76,6 +76,7 @@ PROMPT_ACOES = (
     "antes de sobrescrever e permite desfazer. "
     "Para mandar uma mensagem, use mandar_mensagem pelo WhatsApp ou Telegram Web; "
     "confirme o destinatário e o texto na tela antes do envio. "
+    "Para procurar e tocar um vídeo, use tocar_video. "
     "Para o resto, use o terminal "
     "(executar_comando): com ele você faz quase tudo no Arch Linux dele. "
     "Só aja quando ele PEDIR algo para fazer ou saber; se ele apenas comentar "
