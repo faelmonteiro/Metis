@@ -903,3 +903,141 @@ def _fila(itens):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Ações no computador: o cérebro chama ferramentas no meio da conversa
+# ---------------------------------------------------------------------------
+
+class TestRespostaComAcoes(unittest.TestCase):
+
+    FERRAMENTAS = [{"type": "function", "function": {
+        "name": "controlar_som", "description": "volume",
+        "parameters": {"type": "object", "properties": {}}}}]
+
+    def _servidor(self, respostas):
+        pedidos = []
+
+        def handler(req):
+            pedidos.append(json.loads(req.read()))
+            return httpx.Response(200, stream=_sse(*respostas[len(pedidos) - 1]))
+
+        return pedidos, handler
+
+    def test_executa_a_ferramenta_e_fala_o_resultado(self):
+        # 1ª rodada: a chamada chega em pedaços; 2ª: a fala depois do resultado
+        pedidos, handler = self._servidor([
+            [
+                {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "controlar_", "arguments": '{"acao": '}}]}}]},
+                {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "som", "arguments": '"baixar"}'}}]}}]},
+            ],
+            [{"choices": [{"delta": {"content": "Pronto, baixei."}}]}],
+        ])
+        feitas = []
+        c = _openai(handler)
+        msgs = [{"role": "user", "content": "baixa o volume"}]
+        texto = "".join(c.responder_com_acoes(
+            msgs, self.FERRAMENTAS, lambda n, a: feitas.append((n, a)) or "Volume em 40%."))
+        self.assertEqual(texto, "Pronto, baixei.")
+        self.assertEqual(feitas, [("controlar_som", {"acao": "baixar"})])
+        self.assertEqual(pedidos[0]["tools"], self.FERRAMENTAS)
+        segunda = pedidos[1]["messages"]
+        self.assertEqual(segunda[-2]["tool_calls"][0]["function"]["name"], "controlar_som")
+        self.assertEqual(segunda[-1], {"role": "tool", "tool_call_id": "c1", "content": "Volume em 40%."})
+        self.assertEqual(msgs, [{"role": "user", "content": "baixa o volume"}])  # não mexe na lista dada
+
+    def test_fala_de_rodadas_diferentes_ganha_espaco(self):
+        _, handler = self._servidor([
+            [{"choices": [{"delta": {"content": "Vou baixar."}}]},
+             {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "controlar_som", "arguments": "{}"}}]}}]}],
+            [{"choices": [{"delta": {"content": "Pronto."}}]}],
+        ])
+        c = _openai(handler)
+        self.assertEqual("".join(c.responder_com_acoes([], self.FERRAMENTAS, lambda n, a: "ok")), "Vou baixar. Pronto.")
+
+    def test_sem_ferramenta_e_so_conversa(self):
+        pedidos, handler = self._servidor([[{"choices": [{"delta": {"content": "Oi!"}}]}]])
+        c = _openai(handler)
+        self.assertEqual("".join(c.responder_com_acoes([], self.FERRAMENTAS, lambda n, a: "x")), "Oi!")
+        self.assertEqual(len(pedidos), 1)
+
+    def test_argumentos_quebrados_nao_executam(self):
+        _, handler = self._servidor([
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "controlar_som", "arguments": "{quebrado"}}]}}]}],
+            [{"choices": [{"delta": {"content": "Não deu."}}]}],
+        ])
+        feitas = []
+        c = _openai(handler)
+        "".join(c.responder_com_acoes([], self.FERRAMENTAS, lambda n, a: feitas.append(n) or "ok"))
+        self.assertEqual(feitas, [])
+
+    def test_para_de_oferecer_ferramentas_no_limite(self):
+        chamada = [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c", "function": {"name": "controlar_som", "arguments": "{}"}}]}}]}]
+        from agente.services.voice_service import ClienteVozOpenAI
+        n = ClienteVozOpenAI.MAX_RODADAS_ACOES
+        pedidos, handler = self._servidor([chamada] * n + [[{"choices": [{"delta": {"content": "Fim."}}]}]])
+        c = _openai(handler)
+        self.assertEqual("".join(c.responder_com_acoes([], self.FERRAMENTAS, lambda n_, a: "ok")), "Fim.")
+        self.assertEqual(len(pedidos), n + 1)
+        self.assertNotIn("tools", pedidos[-1])
+
+
+class _CerebroQueAge(_ClienteFalso):
+    sabe_agir = True
+
+    def responder_com_acoes(self, mensagens, ferramentas, executar, cancelado=None):
+        self.mensagens = mensagens
+        self.resultado = executar("controlar_som", {"acao": "baixar"})
+        yield "Baixei o volume."
+
+
+class TestSessaoAgindo(unittest.TestCase):
+
+    def _sessao(self, cliente, **kw):
+        from agente.services.voice_service import SessaoDeVoz
+        acoes_vistas = []
+        s = SessaoDeVoz(cliente, microfone=object(), reprodutor=_ReprodutorFalso(),
+                        ao_acao=lambda n, a: acoes_vistas.append((n, a)), **kw)
+        return s, acoes_vistas
+
+    def test_turno_com_acao(self):
+        from agente.services.voice_service import PROMPT_ACOES
+        cliente = _CerebroQueAge(transcricao="baixa o volume")
+        s, vistas = self._sessao(cliente, ferramentas=[{"x": 1}], executar_acao=lambda n, a: "Volume em 40%.")
+        s._turno(_voz())
+        self.assertEqual(vistas, [("controlar_som", {"acao": "baixar"})])
+        self.assertEqual(cliente.resultado, "Volume em 40%.")
+        self.assertTrue(cliente.mensagens[0]["content"].endswith(PROMPT_ACOES))
+        self.assertIn("Agora são", cliente.mensagens[0]["content"])
+        self.assertEqual(s.historico[-1], {"role": "assistant", "content": "Baixei o volume."})
+
+    def test_cerebro_que_nao_age_so_conversa(self):
+        from agente.services.voice_service import PROMPT_ACOES
+        cliente = _ClienteFalso()
+        s, vistas = self._sessao(cliente, ferramentas=[{"x": 1}], executar_acao=lambda n, a: "x")
+        s._turno(_voz())
+        self.assertEqual(vistas, [])
+        self.assertNotIn(PROMPT_ACOES, cliente.mensagens[0]["content"])
+
+    def test_sem_executor_nao_ha_ferramentas(self):
+        from agente.services.voice_service import SessaoDeVoz
+        s = SessaoDeVoz(_ClienteFalso(), microfone=object(), reprodutor=_ReprodutorFalso(), ferramentas=[{"x": 1}])
+        self.assertEqual(s.ferramentas, [])
+
+
+class TestTextoDoCerebro(unittest.TestCase):
+
+    def test_agora_por_extenso(self):
+        import datetime
+        from agente.services.voice_service import agora_por_extenso
+        self.assertEqual(agora_por_extenso(datetime.datetime(2026, 12, 7, 14, 5)),
+                         " Agora são 14:05 de segunda-feira, 7 de dezembro de 2026.")
+
+    def test_frases_emendadas_ganham_espaco(self):
+        def handler(req):
+            return httpx.Response(200, stream=_sse(
+                {"choices": [{"delta": {"content": "Paris.Precisa de algo?"}}]},
+                {"choices": [{"delta": {"content": "Estou aqui. Custa 3.5 reais."}}]},
+            ))
+        texto = "".join(_openai(handler).responder_stream([]))
+        self.assertEqual(texto, "Paris. Precisa de algo? Estou aqui. Custa 3.5 reais.")

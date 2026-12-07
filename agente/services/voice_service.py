@@ -56,6 +56,21 @@ PROMPT_VOZ = (
     "do Brasil, em frases curtas, sem listas nem markdown."
 )
 
+# Somado ao prompt quando o cérebro pode agir no computador (ver agente.acoes).
+PROMPT_ACOES = (
+    " Você também controla o computador do usuário com as ferramentas: abrir "
+    "apps e sites, mexer em janelas, volume e música, marcar lembretes, ver o "
+    "clima e o estado do computador, dar o resumo do dia, criar e rodar rotinas "
+    "e pesquisar na web em segundo plano. Quando ele pedir algo que "
+    "uma ferramenta faz, CHAME a ferramenta, não diga apenas que vai fazer. "
+    "Nunca diga que fez algo antes de receber o resultado da ferramenta; depois "
+    "dele, confirme em uma frase curta o que aconteceu, de acordo com o "
+    "resultado. Use só o que o resultado diz: não acrescente nada que não "
+    "esteja nele (como clima, horário ou números). Se der erro, diga o problema "
+    "em poucas palavras. "
+    "Se ele pedir para desfazer, use a ferramenta desfazer."
+)
+
 # Exemplos de conversa (few-shot), enviados antes do histórico e nunca salvos.
 # Sem eles, quando a transcrição vem truncada ("Por lá, Mets, por que você é
 # capaz de fazer?"), o modelo para de conversar e narra em 3ª pessoa: "O
@@ -175,6 +190,27 @@ def limpar_para_fala(texto: str) -> str:
 
 _RE_FIM_FRASE = re.compile(r"(?<=[.!?…])\s+|\n+")
 _RE_VIRGULA = re.compile(r"[,;:]\s+")
+
+
+DIAS_DA_SEMANA = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+                  "sexta-feira", "sábado", "domingo")
+MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+         "agosto", "setembro", "outubro", "novembro", "dezembro")
+
+
+def agora_por_extenso(agora=None) -> str:
+    """Sem isto o modelo inventa a hora ("são 10:15") quando perguntam."""
+    import datetime
+
+    agora = agora or datetime.datetime.now()
+    return (f" Agora são {agora:%H:%M} de {DIAS_DA_SEMANA[agora.weekday()]}, "
+            f"{agora.day} de {MESES[agora.month - 1]} de {agora.year}.")
+
+
+# "Paris.Precisa de mais algo?" -> o gpt-oss emenda frases sem espaço, e aí o
+# separador de frases não corta. Maiúscula logo depois de .!? = frase nova
+# (decimais como "3.5" não têm maiúscula).
+_FRASE_EMENDADA = re.compile(r"([.!?])(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])")
 
 
 class SeparadorDeFrases:
@@ -615,6 +651,11 @@ class ClienteVozOpenAI:
         idioma: str = "pt",
         http: Optional[httpx.Client] = None,
     ):
+        self._config = dict(
+            base_url=base_url, modelo=modelo, api_key=api_key, voz=voz, nome=nome,
+            timeout=timeout, temperatura=temperatura,
+            max_tokens_resposta=max_tokens_resposta, idioma=idioma,
+        )
         self.raiz = raiz_openai(base_url)
         self.modelo = modelo
         self.voz = voz or VOZ_OPENAI_PADRAO
@@ -632,6 +673,10 @@ class ClienteVozOpenAI:
 
     def fechar(self) -> None:
         self._http.close()
+
+    def clonar(self, **mudancas) -> "ClienteVozOpenAI":
+        """Outro cliente no mesmo servidor/modelo (ex.: respostas mais longas)."""
+        return ClienteVozOpenAI(**{**self._config, **mudancas})
 
     def aquecer(self) -> None:
         """Nada a carregar: o modelo já está no ar no servidor."""
@@ -683,19 +728,21 @@ class ClienteVozOpenAI:
         except ValueError:
             return r.text.strip()
 
-    def responder_stream(
-        self, mensagens: list[dict], cancelado: Optional[threading.Event] = None
-    ) -> Iterator[str]:
+    # Rodadas de ferramenta por fala: "abre o firefox e coloca na esquerda"
+    # usa duas; mais que isso é o modelo andando em círculo.
+    MAX_RODADAS_ACOES = 4
+
+    def _stream_chat(self, corpo: dict, cancelado: Optional[threading.Event]):
+        """Eventos de um /chat/completions em streaming.
+
+        ("texto", trecho) enquanto o modelo fala; no fim, se ele pediu
+        ferramentas, um único ("ferramentas", [{"id", "nome", "argumentos"}]).
+        """
         import json
 
-        corpo = {
-            "model": self.modelo,
-            "messages": mensagens,
-            "stream": True,
-            "temperature": self.temperatura,
-            "max_tokens": self.max_tokens_resposta,
-        }
         filtro = FiltroDePensamento()
+        chamadas: dict[int, dict] = {}
+        fim_anterior = ""
         with self._http.stream(
             "POST", f"{self.raiz}/chat/completions", headers=self._cabecalhos, json=corpo
         ) as r:
@@ -709,7 +756,7 @@ class ClienteVozOpenAI:
                     continue
                 dado = linha[5:].strip()
                 if dado == "[DONE]":
-                    return
+                    break
                 try:
                     evento = json.loads(dado)
                 except ValueError:
@@ -718,10 +765,108 @@ class ClienteVozOpenAI:
                     erro = evento["error"]
                     raise RuntimeError(f"{self.nome}: {erro.get('message', erro) if isinstance(erro, dict) else erro}")
                 for escolha in evento.get("choices") or []:
+                    delta = escolha.get("delta") or {}
                     # só "content": o "reasoning" de modelos que pensam não é falado
-                    trecho = filtro.alimentar((escolha.get("delta") or {}).get("content") or "")
+                    trecho = filtro.alimentar(delta.get("content") or "")
                     if trecho:
-                        yield trecho
+                        if fim_anterior in ".!?" and fim_anterior and _FRASE_EMENDADA.match("." + trecho):
+                            trecho = " " + trecho  # a emenda caiu entre dois trechos
+                        trecho = _FRASE_EMENDADA.sub(r"\1 ", trecho)
+                        fim_anterior = trecho[-1]
+                        yield "texto", trecho
+                    # pedaços de chamada de ferramenta chegam aos poucos, por índice
+                    for parte in delta.get("tool_calls") or []:
+                        c = chamadas.setdefault(parte.get("index", 0), {"id": "", "nome": "", "argumentos": ""})
+                        c["id"] = parte.get("id") or c["id"]
+                        funcao = parte.get("function") or {}
+                        c["nome"] += funcao.get("name") or ""
+                        c["argumentos"] += funcao.get("arguments") or ""
+        if chamadas:
+            yield "ferramentas", [chamadas[k] for k in sorted(chamadas)]
+
+    def responder_stream(
+        self, mensagens: list[dict], cancelado: Optional[threading.Event] = None
+    ) -> Iterator[str]:
+        corpo = {
+            "model": self.modelo,
+            "messages": mensagens,
+            "stream": True,
+            "temperature": self.temperatura,
+            "max_tokens": self.max_tokens_resposta,
+        }
+        for tipo, valor in self._stream_chat(corpo, cancelado):
+            if tipo == "texto":
+                yield valor
+
+    def responder_com_acoes(
+        self,
+        mensagens: list[dict],
+        ferramentas: list[dict],
+        executar: Callable[[str, dict], str],
+        cancelado: Optional[threading.Event] = None,
+    ) -> Iterator[str]:
+        """Como `responder_stream`, mas o modelo pode agir no computador.
+
+        A cada rodada: o que ele diz vira fala na hora; se ele pede
+        ferramentas, `executar(nome, args)` roda cada uma e os resultados
+        voltam para ele continuar. Na última rodada as ferramentas saem, para
+        ele terminar falando.
+        """
+        import json
+
+        conversa = list(mensagens)
+        ja_falou = False
+        for rodada in range(self.MAX_RODADAS_ACOES + 1):
+            corpo = {
+                "model": self.modelo,
+                "messages": conversa,
+                "stream": True,
+                "temperature": self.temperatura,
+                "max_tokens": self.max_tokens_resposta,
+            }
+            if rodada < self.MAX_RODADAS_ACOES:
+                corpo["tools"] = ferramentas
+                corpo["tool_choice"] = "auto"
+            pedidas, falado = [], []
+            for tipo, valor in self._stream_chat(corpo, cancelado):
+                if tipo == "texto":
+                    if ja_falou and not falado and not valor[:1].isspace():
+                        valor = " " + valor  # "Pronto." + "Mais algo?" de rodadas diferentes
+                    falado.append(valor)
+                    yield valor
+                else:
+                    pedidas = valor
+            ja_falou = ja_falou or bool(falado)
+            if not pedidas or (cancelado is not None and cancelado.is_set()):
+                return
+            conversa.append({
+                "role": "assistant",
+                "content": "".join(falado) or None,
+                "tool_calls": [
+                    {
+                        "id": c["id"] or f"acao_{rodada}_{i}",
+                        "type": "function",
+                        "function": {"name": c["nome"], "arguments": c["argumentos"] or "{}"},
+                    }
+                    for i, c in enumerate(pedidas)
+                ],
+            })
+            for i, c in enumerate(pedidas):
+                try:
+                    args = json.loads(c["argumentos"] or "{}")
+                except ValueError:
+                    args = None
+                if not isinstance(args, dict):
+                    resultado = "Erro: argumentos inválidos (não é um JSON de objeto)."
+                else:
+                    resultado = executar(c["nome"], args)
+                conversa.append({
+                    "role": "tool",
+                    "tool_call_id": c["id"] or f"acao_{rodada}_{i}",
+                    "content": resultado,
+                })
+                if cancelado is not None and cancelado.is_set():
+                    return
 
     def sintetizar_stream(
         self, texto: str, cancelado: Optional[threading.Event] = None
@@ -972,6 +1117,14 @@ class ClienteVozComposto:
 
     def responder_stream(self, mensagens, cancelado=None):
         return self.cerebro.responder_stream(mensagens, cancelado)
+
+    @property
+    def sabe_agir(self) -> bool:
+        """O cérebro chama ferramentas? (servidor OpenAI sim; o lfm3 local não)"""
+        return hasattr(self.cerebro, "responder_com_acoes")
+
+    def responder_com_acoes(self, mensagens, ferramentas, executar, cancelado=None):
+        return self.cerebro.responder_com_acoes(mensagens, ferramentas, executar, cancelado)
 
     def sintetizar_stream(self, texto, cancelado=None):
         return self.falante.sintetizar_stream(texto, cancelado)
@@ -1251,8 +1404,15 @@ class SessaoDeVoz:
         ao_erro: Callable[[str], None] = _nada,
         ao_nivel: Callable[[str, float], None] = _nada,
         ao_frase: Callable[[str], None] = _nada,
+        ferramentas: Optional[list[dict]] = None,
+        executar_acao: Optional[Callable[[str, dict], str]] = None,
+        ao_acao: Callable[[str, dict], None] = _nada,
     ):
         self.cliente = cliente
+        # Ações no computador: só com cérebro que chama ferramentas.
+        self.ferramentas = list(ferramentas or []) if executar_acao else []
+        self.executar_acao = executar_acao
+        self.ao_acao = ao_acao
         self.microfone = microfone or Microfone()
         self.detector = detector or DetectorDeFala()
         self.reprodutor = reprodutor or Reprodutor()
@@ -1436,7 +1596,9 @@ class SessaoDeVoz:
         self.ao_usuario(texto)
         self.historico.append({"role": "user", "content": texto})
 
-        mensagens = [{"role": "system", "content": self.prompt_sistema}]
+        agir = bool(self.ferramentas) and getattr(self.cliente, "sabe_agir", False)
+        prompt = self.prompt_sistema + agora_por_extenso() + (PROMPT_ACOES if agir else "")
+        mensagens = [{"role": "system", "content": prompt}]
         mensagens += EXEMPLOS_VOZ
         mensagens += self.historico[-self.max_historico:]
 
@@ -1450,7 +1612,13 @@ class SessaoDeVoz:
         separador = SeparadorDeFrases()
         enviadas = 0
         try:
-            for trecho in self.cliente.responder_stream(mensagens, self._interromper):
+            if agir:
+                fluxo = self.cliente.responder_com_acoes(
+                    mensagens, self.ferramentas, self._agir, self._interromper
+                )
+            else:
+                fluxo = self.cliente.responder_stream(mensagens, self._interromper)
+            for trecho in fluxo:
                 for frase in separador.alimentar(trecho):
                     if enviadas < self.MAX_FRASES:
                         frases.put(frase)
@@ -1470,6 +1638,13 @@ class SessaoDeVoz:
         if dito:
             self.historico.append({"role": "assistant", "content": dito})
             self.ao_metis(dito, interrompido)
+
+    def _agir(self, nome: str, args: dict) -> str:
+        """Roda uma ação pedida pelo cérebro (na thread do turno)."""
+        self.ao_acao(nome, args)
+        resultado = self.executar_acao(nome, args)
+        logger.info("Ação de voz %s(%s) -> %s", nome, args, resultado)
+        return resultado
 
     def _pre_buffer(self, texto: str) -> float:
         """Segundos de áudio a acumular antes de tocar, para não engasgar.
@@ -1612,6 +1787,13 @@ def criar_sessao_do_config(
         silencio_ms=config.VOICE_SILENCE_MS,
         fator_exigente=config.VOICE_BARGE_IN_FACTOR,
     )
+    acoes = {}
+    if config.VOICE_ACTIONS and cliente.sabe_agir:
+        from agente import acoes as catalogo
+        from agente.acoes.base import definir_cerebro
+
+        acoes = {"ferramentas": catalogo.declaracoes_openai(), "executar_acao": catalogo.executar}
+        definir_cerebro(cliente.cerebro)  # tarefas em segundo plano pensam com ele
     sessao = SessaoDeVoz(
         cliente,
         microfone=Microfone(fonte=config.VOICE_MIC_SOURCE),
@@ -1619,6 +1801,7 @@ def criar_sessao_do_config(
         historico=historico,
         interromper_por_voz=config.VOICE_BARGE_IN,
         som_pode_falar=config.VOICE_EARCON,
+        **acoes,
         **callbacks,
     )
     # Ajustes escolhidos na GUI (preferências) valem por cima do .env.

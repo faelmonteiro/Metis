@@ -62,6 +62,9 @@ VOICE_TTS_VOICE = (os.getenv("VOICE_TTS_VOICE") or "").strip() or "female-portug
 VOICE_EARCON = (os.getenv("VOICE_EARCON", "1").strip().lower() in {"1", "true", "yes", "on"})
 # Fonte do PipeWire para o microfone. Vazio = fonte padrão do sistema.
 VOICE_MIC_SOURCE = (os.getenv("VOICE_MIC_SOURCE") or "").strip()
+# Ações no computador pelo modo voz (janelas, apps, som...). Só valem com o
+# cérebro num servidor compatível com OpenAI (ex.: Groq); 0 desliga.
+VOICE_ACTIONS = (os.getenv("VOICE_ACTIONS", "1").strip().lower() in {"1", "true", "yes", "on"})
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
