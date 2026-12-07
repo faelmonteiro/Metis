@@ -37,6 +37,8 @@ from PyQt6.QtWidgets import (
 
 from agente import config
 from agente.gui.widgets.voice import ESTADOS_VOZ
+from agente.gui.widgets.voice_confirm import BarraDeConfirmacao
+from agente.gui.widgets.voice_hologram import HologramaDeVoz
 
 AVATAR_PATH = config.PROJECT_ROOT / "assets" / "icons" / "metis_3d_emoji_512x512.png"
 
@@ -264,6 +266,7 @@ class TelaDeVoz(QWidget):
     silenciar = pyqtSignal(bool)
     ajuste_mudou = pyqtSignal(str, object)  # (chave, valor) do painel ⚙️
     trocar_modelos = pyqtSignal()           # ⚙️ → "Trocar modelos de voz…"
+    confirmacao = pyqtSignal(bool)          # Sim/Não de uma ação sem volta
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -292,7 +295,8 @@ class TelaDeVoz(QWidget):
         topo.addWidget(self.btn_ajustes)
         layout.addLayout(topo)
 
-        self.avatar = AvatarDeVoz()
+        # O santuário holográfico; o `AvatarDeVoz` (acima) é o visual antigo.
+        self.avatar = HologramaDeVoz()
         self.avatar.clicado.connect(self._pedir_interrupcao)
         layout.addWidget(self.avatar, 1)
 
@@ -310,6 +314,10 @@ class TelaDeVoz(QWidget):
         self.lbl_estado.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_estado.setFont(QFont("Sans Serif", 13, QFont.Weight.Medium))
         layout.addWidget(self.lbl_estado)
+
+        self.barra_confirmacao = BarraDeConfirmacao()
+        self.barra_confirmacao.respondido.connect(self.confirmacao.emit)
+        layout.addWidget(self.barra_confirmacao, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.lbl_dica = QLabel("Espaço ou clique na Metis: interromper  ·  M: silenciar  ·  Esc: encerrar")
         self.lbl_dica.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -361,6 +369,8 @@ class TelaDeVoz(QWidget):
         self._erro = ""
         if estado == "aquecendo":
             self.lbl_legenda.clear()
+        if estado in {"aquecendo", "encerrado"}:
+            self.barra_confirmacao.esconder()
         self.avatar.set_estado(estado)
         self.btn_interromper.setEnabled(estado in {"pensando", "falando"})
         self._atualizar_rotulo()
@@ -439,6 +449,15 @@ class TelaDeVoz(QWidget):
             rotulo = "<span style='color:#fad094'>Metis:</span>"
         self.lbl_legenda.setText(f"{rotulo} {html.escape(texto)}")
 
+    def mostrar_acao(self, texto: str):
+        """A Metis está agindo no computador: "⚙️ abrir app: firefox"."""
+        self.lbl_estado.setText(f"⚙️ {texto}")
+        self.lbl_estado.setStyleSheet("color: #fad094; background: transparent;")
+
+    def pedir_confirmacao(self, pergunta: str):
+        self.barra_confirmacao.perguntar(pergunta)
+        self.setFocus()
+
     def empurrar_nivel(self, nivel: float):
         self.avatar.set_nivel(nivel)
 
@@ -471,6 +490,8 @@ class TelaDeVoz(QWidget):
 
     def keyPressEvent(self, event):
         tecla = event.key()
+        if self.barra_confirmacao.tratar_tecla(tecla):
+            return
         if tecla == Qt.Key.Key_Space:
             self._pedir_interrupcao()
         elif tecla == Qt.Key.Key_Escape:

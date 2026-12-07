@@ -454,12 +454,22 @@ class VoiceWorker(QObject):
     error_occurred = pyqtSignal(str)
     level_changed = pyqtSignal(str, float)  # ("usuario" | "metis", 0..1), ~30/s
     sentence_started = pyqtSignal(str)      # frase do Metis que comecou a soar (legenda)
+    action_started = pyqtSignal(str)        # acao no computador comecando ("abrir app: firefox")
+    confirm_requested = pyqtSignal(str)     # acao sem volta: pergunta Sim/Nao na tela
     finished = pyqtSignal()
+
+    # Sem resposta na tela em tanto tempo, a acao nao acontece.
+    ESPERA_CONFIRMACAO_S = 30.0
 
     def __init__(self, modelo_audio: str, historico: list, ajustes: dict = None,
                  parent=None, papeis: dict = None):
         super().__init__(parent)
+        import threading
+
         from agente.services.voice_service import criar_sessao_do_config
+
+        self._resposta = threading.Event()
+        self._confirmado = False
 
         self.sessao = criar_sessao_do_config(
             modelo_audio=modelo_audio,
@@ -472,20 +482,46 @@ class VoiceWorker(QObject):
             ao_erro=self.error_occurred.emit,
             ao_nivel=self.level_changed.emit,
             ao_frase=self.sentence_started.emit,
+            ao_acao=self._ao_acao,
         )
 
     def _ao_estado(self, estado: str):
         self.state_changed.emit(estado)
         if estado == "encerrado":
+            from agente.acoes.base import definir_confirmador
+            definir_confirmador(None)
+            self.answer_confirmation(False)
             self.finished.emit()
 
+    def _ao_acao(self, nome: str, args: dict):
+        from agente.acoes import descrever
+        self.action_started.emit(descrever(nome, args))
+
+    def _confirmar(self, pergunta: str) -> bool:
+        """Chamado da thread da acao: pergunta na tela e espera o clique."""
+        self._resposta.clear()
+        self._confirmado = False
+        self.confirm_requested.emit(pergunta)
+        if not self._resposta.wait(self.ESPERA_CONFIRMACAO_S):
+            return False
+        return self._confirmado
+
+    def answer_confirmation(self, sim: bool):
+        """Resposta da tela (Sim/Nao). Interromper ou encerrar conta como Nao."""
+        self._confirmado = bool(sim)
+        self._resposta.set()
+
     def start(self):
+        from agente.acoes.base import definir_confirmador
+        definir_confirmador(self._confirmar)
         self.sessao.iniciar()
 
     def stop(self):
+        self.answer_confirmation(False)
         self.sessao.parar()
 
     def interrupt(self):
+        self.answer_confirmation(False)
         self.sessao.interromper()
 
     def set_muted(self, mudo: bool):

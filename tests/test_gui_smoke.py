@@ -254,6 +254,11 @@ METODOS_ESPERADOS = frozenset({
     "voice_roles", "ready_voice_roles", "configure_voice_models", "_nome_servidor",
     "change_voice_models",
     "_on_voice_level",
+    # voz rapida (Super+Shift+V)
+    "quick_voice", "expand_quick_voice", "_mostrar_janela_principal", "_tela_voz",
+    "_show_quick_voice", "_quick_voice_timeout",
+    # acoes no computador pelo modo voz
+    "_on_voice_action", "_on_voice_confirm_request", "_on_voice_confirm_answer",
 })
 
 

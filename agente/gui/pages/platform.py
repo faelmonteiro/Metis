@@ -34,6 +34,7 @@ from agente.gui.theme_bridge import (
     get_window_opacity_setting,
     build_dynamic_qss,
 )
+from agente.gui.widgets.voice_quick import TITULO as TITULO_VOZ_RAPIDA
 from agente.history import HistoryManager
 from agente.providers_manager import (
     obter_preferencia,
@@ -183,7 +184,9 @@ class PlatformMixin:
                 clients_res = subprocess.run(["hyprctl", "clients", "-j"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=0.4)
                 if clients_res.returncode == 0:
                     clients = json.loads(clients_res.stdout)
-                    metis_win = next((c for c in clients if c.get("pid") == pid), None)
+                    # Mesmo processo, mas nao a janelinha de voz rapida.
+                    metis_win = next((c for c in clients if c.get("pid") == pid
+                                      and c.get("title") != TITULO_VOZ_RAPIDA), None)
                     if metis_win:
                         addr = metis_win.get("address")
                         if addr:
@@ -246,7 +249,9 @@ class PlatformMixin:
         if hasattr(self, "chat_input") and self.chat_input.slash_popup:
             self.chat_input.slash_popup.hide()
         # O modo voz vive no chat: sair da pagina encerra a conversa falada.
-        if index != 1 and getattr(self, "voice_worker", None) is not None:
+        # A voz rapida vive na janelinha e nao depende da pagina.
+        if (index != 1 and getattr(self, "voice_worker", None) is not None
+                and not getattr(self, "_voice_rapido", False)):
             self.stop_voice_mode()
 
         if index == 0:

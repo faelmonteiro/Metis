@@ -16,11 +16,18 @@ de voz…"). O que nao estiver la usa o modelo de audio acima no Ollama.
 Durante a conversa a tela de voz cobre o chat; ao encerrar, entra no chat UM
 cartao-resumo com a transcricao recolhida. O historico da sessao recebe cada
 fala em texto, na hora.
+
+Pelo atalho do sistema (`gui.py --voz`) a conversa abre na janela de voz
+rapida (`JanelaVozRapida`) em vez da tela do chat, sem mostrar a janela
+principal; ela se fecha sozinha depois de um tempo em silencio. O resto
+(historico, cartao-resumo) e igual.
 """
 
+import shutil
+import subprocess
 import time
 
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtWidgets import (
     QInputDialog,
     QMenu,
@@ -32,6 +39,7 @@ from PyQt6.QtWidgets import (
 from agente import config
 from agente.gui.dialogs.voice_models import PAPEIS_INFO, DialogoModelosDeVoz
 from agente.gui.widgets.voice import CartaoConversaVoz
+from agente.gui.widgets.voice_quick import JanelaVozRapida
 from agente.gui.widgets.voice_screen import TelaDeVoz
 from agente.gui.workers import VoiceWorker
 from agente.providers_manager import (
@@ -63,6 +71,17 @@ PREFERENCIAS_VOZ = {
 }
 # Os que a sessao aplica (legendas sao so da tela).
 AJUSTES_DA_SESSAO = ("voz", "sensibilidade", "som")
+
+# Voz rapida: fecha sozinha se ninguem falar por este tempo (ms).
+SILENCIO_RAPIDO_MS = 8000     # depois de uma resposta
+PRIMEIRA_ESCUTA_MS = 12000    # logo que abre: tempo de pensar no pedido
+NIVEL_DE_FALA = 0.15          # acima disso o usuario esta falando
+
+
+def _avisar_sistema(texto: str):
+    """Notificacao do sistema: na voz rapida a janela principal pode estar oculta."""
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-a", "Metis", "Metis", texto])
 
 
 class VoiceMixin:
@@ -206,7 +225,63 @@ class VoiceMixin:
             for chave, pref in PREFERENCIAS_VOZ.items()
         }
 
-    def start_voice_mode(self, modelo: str, papeis: dict = None):
+    def quick_voice(self):
+        """Atalho do sistema: so a janelinha de voz, sem a janela principal.
+
+        Chamado de novo com ela aberta, encerra. Com a conversa ja na tela
+        do chat, so traz a janela principal para a frente.
+        """
+        if self.voice_mode_active():
+            if getattr(self, "_voice_rapido", False):
+                self.stop_voice_mode()
+            else:
+                self._mostrar_janela_principal()
+            return
+        if self._ia_ocupada():
+            _avisar_sistema("Aguarde a resposta atual terminar.")
+            return
+        papeis = self.ready_voice_roles()
+        if not papeis:
+            # Escolher os modelos precisa do dialogo, na janela principal.
+            self._mostrar_janela_principal()
+            self.stack.setCurrentWidget(self.page_chat)
+            self.toggle_voice_mode()
+            return
+        self.start_voice_mode(self.voice_model(), papeis, rapido=True)
+
+    def expand_quick_voice(self):
+        """⤢ da voz rapida: a mesma conversa continua na tela do chat."""
+        if not (self.voice_mode_active() and getattr(self, "_voice_rapido", False)):
+            return
+        mudo = self.voice_quick.silenciado
+        # Primeiro o chat, ainda como voz rapida: sair de outra pagina
+        # encerraria a conversa (ver `_on_page_changed`).
+        self.stack.setCurrentWidget(self.page_chat)
+        self._show_quick_voice(False)
+        self._voice_rapido = False
+        self._mostrar_janela_principal()
+        self._show_voice_screen(True)
+        self.voice_screen.definir_ajustes(self.voice_settings(), com_vozes=self._voice_com_vozes)
+        if mudo:
+            self.voice_screen.btn_mudo.setChecked(True)
+        self.voice_screen.definir_estado(self._voice_state)
+        for quem, texto, _ in self._voice_turns[-1:]:
+            if texto:
+                self.voice_screen.mostrar_legenda("user" if quem == "user" else "assistant", texto)
+
+    def _mostrar_janela_principal(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _tela_voz(self):
+        """Onde a conversa esta sendo mostrada: a janelinha ou a tela do chat."""
+        if getattr(self, "_voice_rapido", False):
+            return getattr(self, "voice_quick", None)
+        return getattr(self, "voice_screen", None)
+
+    def start_voice_mode(self, modelo: str, papeis: dict = None, rapido: bool = False):
         historico = [
             {"role": m["role"], "content": m["content"]}
             for m in self.history_manager.obter_contexto()
@@ -236,6 +311,8 @@ class VoiceMixin:
         self._voice_last_error = ""
         self._voice_cancelled = False
         self._voice_state = "aquecendo"
+        self._voice_rapido = rapido
+        self._voice_com_vozes = voz_no_ollama
 
         worker.state_changed.connect(self._on_voice_state)
         worker.user_spoke.connect(self._on_voice_user)
@@ -243,10 +320,15 @@ class VoiceMixin:
         worker.error_occurred.connect(self._on_voice_error)
         worker.level_changed.connect(self._on_voice_level)
         worker.sentence_started.connect(self._on_voice_sentence)
+        worker.action_started.connect(self._on_voice_action)
+        worker.confirm_requested.connect(self._on_voice_confirm_request)
         worker.finished.connect(self._on_voice_finished)
 
-        self._show_voice_screen(True)
-        self.voice_screen.definir_ajustes(ajustes, com_vozes=voz_no_ollama)
+        if rapido:
+            self._show_quick_voice(True)
+        else:
+            self._show_voice_screen(True)
+        self._tela_voz().definir_ajustes(ajustes, com_vozes=voz_no_ollama)
         worker.start()
 
     def stop_voice_mode(self):
@@ -299,6 +381,7 @@ class VoiceMixin:
                 self.voice_screen.silenciar.connect(self.toggle_voice_mute)
                 self.voice_screen.ajuste_mudou.connect(self._on_voice_setting)
                 self.voice_screen.trocar_modelos.connect(self.change_voice_models)
+                self.voice_screen.confirmacao.connect(self._on_voice_confirm_answer)
                 self.page_chat.layout().addWidget(self.voice_screen, 1)
             if self.voice_screen.silenciado:
                 self.voice_screen.btn_mudo.setChecked(False)  # cada conversa começa ouvindo
@@ -313,6 +396,36 @@ class VoiceMixin:
             self._voice_hidden_inputs = []
             self.scroll_chat_to_bottom()
             self.chat_input.setFocus()
+
+    def _show_quick_voice(self, ativo: bool):
+        """Mostra/esconde a janelinha de voz rapida (criada sob demanda)."""
+        if not ativo:
+            if getattr(self, "voice_quick", None) is not None:
+                self._voice_quick_timer.stop()
+                self.voice_quick.hide()
+            return
+        if getattr(self, "voice_quick", None) is None:
+            # Sem pai: ela aparece mesmo com a janela principal oculta.
+            self.voice_quick = JanelaVozRapida()
+            self.voice_quick.cancelar.connect(self.stop_voice_mode)
+            self.voice_quick.interromper.connect(self.interrupt_voice)
+            self.voice_quick.silenciar.connect(self.toggle_voice_mute)
+            self.voice_quick.expandir.connect(self.expand_quick_voice)
+            self.voice_quick.confirmacao.connect(self._on_voice_confirm_answer)
+            self._voice_quick_timer = QTimer(self)
+            self._voice_quick_timer.setSingleShot(True)
+            self._voice_quick_timer.timeout.connect(self._quick_voice_timeout)
+        self.voice_quick.reiniciar()
+        self.voice_quick.show()
+        self.voice_quick.raise_()
+        self.voice_quick.activateWindow()
+        self.voice_quick.setFocus()  # Espaço / M / Esc
+
+    def _quick_voice_timeout(self):
+        """Ninguem falou: a voz rapida se fecha sozinha (silenciada, espera)."""
+        if (self.voice_mode_active() and getattr(self, "_voice_rapido", False)
+                and self._voice_state == "ouvindo" and not self.voice_quick.silenciado):
+            self.stop_voice_mode()
 
     # -- cartao-resumo -----------------------------------------------------------
     def _close_metis_turn(self):
@@ -339,28 +452,55 @@ class VoiceMixin:
     def _on_voice_level(self, fonte: str, nivel: float):
         """O avatar segue o som real: o seu ao ouvir, o dele ao falar."""
         esperado = {"ouvindo": "usuario", "falando": "metis"}.get(self._voice_state)
-        if fonte == esperado and getattr(self, "voice_screen", None) is not None:
-            self.voice_screen.empurrar_nivel(nivel)
+        tela = self._tela_voz()
+        if fonte == esperado and tela is not None:
+            tela.empurrar_nivel(nivel)
+            if fonte == "usuario" and nivel > NIVEL_DE_FALA and getattr(self, "_voice_rapido", False):
+                self._voice_quick_timer.start(SILENCIO_RAPIDO_MS)  # falando: nao fecha
 
     def _on_voice_state(self, estado: str):
         self._voice_state = estado
-        if getattr(self, "voice_screen", None) is not None and estado != "encerrado":
-            self.voice_screen.definir_estado(estado)
+        tela = self._tela_voz()
+        if tela is not None and estado != "encerrado":
+            tela.definir_estado(estado)
+        if getattr(self, "_voice_rapido", False):
+            if estado == "ouvindo":
+                espera = SILENCIO_RAPIDO_MS if self._voice_turns else PRIMEIRA_ESCUTA_MS
+                self._voice_quick_timer.start(espera)
+            else:
+                self._voice_quick_timer.stop()
         if estado == "falando":
             self._voice_metis_speaking = True
         elif estado in {"ouvindo", "pensando", "encerrado"}:
             self._close_metis_turn()
 
     def _on_voice_sentence(self, texto: str):
-        if getattr(self, "voice_screen", None) is not None:
-            self.voice_screen.mostrar_legenda("assistant", texto)
+        if self._tela_voz() is not None:
+            self._tela_voz().mostrar_legenda("assistant", texto)
+
+    def _on_voice_action(self, texto: str):
+        if self._tela_voz() is not None:
+            self._tela_voz().mostrar_acao(texto)
+
+    def _on_voice_confirm_request(self, pergunta: str):
+        """Ação sem volta: Sim/Não na tela (a sessão espera a resposta)."""
+        tela = self._tela_voz()
+        if tela is None:
+            self._on_voice_confirm_answer(False)
+            return
+        tela.pedir_confirmacao(pergunta)
+
+    def _on_voice_confirm_answer(self, sim: bool):
+        worker = getattr(self, "voice_worker", None)
+        if worker is not None:
+            worker.answer_confirmation(sim)
 
     def _on_voice_user(self, texto: str):
         if self._voice_session_changed():
             return
         self._voice_turns.append(("user", texto, False))
-        if getattr(self, "voice_screen", None) is not None:
-            self.voice_screen.mostrar_legenda("user", texto)
+        if self._tela_voz() is not None:
+            self._tela_voz().mostrar_legenda("user", texto)
         self.history_manager.adicionar_mensagem("user", texto)
 
     def _on_voice_metis(self, texto: str, interrompido: bool):
@@ -373,22 +513,28 @@ class VoiceMixin:
 
     def _on_voice_error(self, mensagem: str):
         self._voice_last_error = mensagem
-        if getattr(self, "voice_screen", None) is not None:
-            self.voice_screen.mostrar_erro(mensagem)
+        if self._tela_voz() is not None:
+            self._tela_voz().mostrar_erro(mensagem)
 
     def _on_voice_finished(self):
         worker = self.voice_worker
         self.voice_worker = None
         self._close_metis_turn()
-        self._show_voice_screen(False)
+        rapido = getattr(self, "_voice_rapido", False)
+        self._voice_rapido = False
+        if rapido:
+            self._show_quick_voice(False)
+        else:
+            self._show_voice_screen(False)
         # Trocou de sessao no meio? O cartao seria da conversa anterior.
         if self.history_manager is self._voice_history:
             self._add_voice_card()
         if worker is not None:
             worker.deleteLater()
         if self._voice_last_error and not self._voice_cancelled:
+            # Na voz rapida a janela principal pode estar oculta: aviso sem pai.
             QMessageBox.warning(
-                self, "Modo voz",
+                None if rapido or not self.isVisible() else self, "Modo voz",
                 f"A conversa por voz foi encerrada:\n{self._voice_last_error}",
             )
         if getattr(self, "_voice_restart", False):  # trocou os modelos pelo ⚙️

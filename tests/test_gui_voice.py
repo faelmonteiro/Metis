@@ -33,6 +33,8 @@ class _WorkerFalso(QObject):
     error_occurred = pyqtSignal(str)
     level_changed = pyqtSignal(str, float)
     sentence_started = pyqtSignal(str)
+    action_started = pyqtSignal(str)
+    confirm_requested = pyqtSignal(str)
     finished = pyqtSignal()
 
     criados = []
@@ -57,6 +59,9 @@ class _WorkerFalso(QObject):
 
     def set_setting(self, chave, valor):
         self.ajustados.append((chave, valor))
+
+    def answer_confirmation(self, sim):
+        self.respostas = getattr(self, "respostas", []) + [sim]
 
     def stop(self):
         self.parado = True
