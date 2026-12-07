@@ -15,6 +15,13 @@ _tool_listeners = []
 _listeners_lock = threading.Lock()
 
 
+def lembrar_fato_chat(fato: str, categoria: str = "geral") -> str:
+    """Guarda uma lembrança do chat usando as regras da ação de memória."""
+    from agente.acoes.memoria import lembrar_fato
+
+    return lembrar_fato(fato, categoria)
+
+
 def register_tool_listener(callback: Callable[[str, dict], None]):
     """Registra um ouvinte para eventos de execução de ferramentas ('tool_started', 'tool_finished')."""
     with _listeners_lock:

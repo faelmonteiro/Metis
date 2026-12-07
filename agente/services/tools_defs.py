@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from agente import config
 from agente.colors import RED, GREEN, YELLOW, CYAN, BOLD, RESET
+from agente.services.tool_executor import lembrar_fato_chat
 from agente.utils import caminho_leitura_seguro
 
 # ---------------------------------------------------------------------------
@@ -504,7 +505,8 @@ AVAILABLE_TOOLS_CALLABLE = {
     "escrever_arquivo": escrever_arquivo,
     "editar_arquivo": editar_arquivo,
     "executar_comando": executar_comando,
-    "gerar_pdf": gerar_pdf
+    "gerar_pdf": gerar_pdf,
+    "lembrar_fato": lembrar_fato_chat,
 }
 
 # Definição das ferramentas no formato esperado pelo Gemini
@@ -612,6 +614,27 @@ GEMINI_TOOLS_DECLARATION = [{
                     }
                 },
                 "required": ["caminho_destino", "texto"]
+            }
+        },
+        {
+            "name": "lembrar_fato",
+            "description": (
+                "Guarda uma lembrança duradoura sobre o usuário quando ele pedir para "
+                "lembrar ou compartilhar algo estável. Não guarde dados sensíveis ou passageiros."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "fato": {
+                        "type": "STRING",
+                        "description": "Fato curto sobre o usuário, escrito em terceira pessoa."
+                    },
+                    "categoria": {
+                        "type": "STRING",
+                        "enum": ["pessoal", "gostos", "trabalho", "rotina", "pessoas", "geral"]
+                    }
+                },
+                "required": ["fato"]
             }
         }
     ]
@@ -737,6 +760,30 @@ OPENAI_TOOLS_DECLARATION = [
                     }
                 },
                 "required": ["caminho_destino", "texto"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "lembrar_fato",
+            "description": (
+                "Guarda uma lembrança duradoura sobre o usuário quando ele pedir para "
+                "lembrar ou compartilhar algo estável. Não guarde dados sensíveis ou passageiros."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fato": {
+                        "type": "string",
+                        "description": "Fato curto sobre o usuário, escrito em terceira pessoa."
+                    },
+                    "categoria": {
+                        "type": "string",
+                        "enum": ["pessoal", "gostos", "trabalho", "rotina", "pessoas", "geral"]
+                    }
+                },
+                "required": ["fato"]
             }
         }
     }
