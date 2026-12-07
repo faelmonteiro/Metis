@@ -7,12 +7,18 @@ servidor cadastrado no Metis (API compativel com OpenAI).
 Cada lista mostra so os modelos que servem para aquele papel: no Ollama pelas
 capacidades do modelo; nos servidores, pelo que o proprio servidor informa
 (GET /models, via `buscar_modelos`) ou, sem essa informacao, pelo nome.
+
+No topo, a opcao "Gemini Live": um modelo so ouve, pensa e fala em tempo
+real. Marcada, os tres papeis ficam apagados (nao sao usados), mas continuam
+salvos: desmarcar volta exatamente para eles. Fica em `papeis["live"]`.
 """
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
+    QGraphicsOpacityEffect,
     QComboBox,
     QDialog,
     QFrame,
@@ -37,6 +43,7 @@ from agente.services.voice_service import (
     VOZ_OPENAI_PADRAO,
     modelo_serve_para,
 )
+from agente.services.voice_live import VOZ_LIVE_PADRAO, VOZES_LIVE, e_modelo_live
 
 # papel -> (titulo, o que faz, capacidade do Ollama que o modelo precisa ter)
 PAPEIS_INFO = {
@@ -72,6 +79,32 @@ def rotulo_modelo(servidor: str, nome: str) -> str:
 OUTRO_MODELO = "\x00outro"
 
 VOZES_OPENAI = ["alloy", "nova", "shimmer", "echo", "onyx", "fable", "sage", "coral"]
+
+# Modelos Live sugeridos primeiro (testados); o resto vem do servidor.
+MODELOS_LIVE_SUGERIDOS = ["gemini-3.8-live", "gemini-4-live"]
+DICAS_LIVE = {"gemini-3.8-live": "⚡ mais rápido", "gemini-4-live": "💬 respostas mais completas"}
+GENERO_VOZ_LIVE = {
+    "Kore": "feminina", "Aoede": "feminina", "Leda": "feminina", "Zephyr": "feminina",
+    "Puck": "masculina", "Charon": "masculina", "Fenrir": "masculina", "Orus": "masculina",
+}
+
+
+def _apagar(widget: QWidget, apagado: bool):
+    """Desliga o widget e deixa bem claro que ele nao vale agora."""
+    widget.setEnabled(not apagado)
+    efeito = widget.graphicsEffect()
+    if not isinstance(efeito, QGraphicsOpacityEffect):
+        efeito = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(efeito)
+    efeito.setOpacity(0.35 if apagado else 1.0)
+
+
+def servidor_gemini(servidores: dict) -> str:
+    """Id do servidor do Google (Gemini) cadastrado, ou "" se nao houver."""
+    for sid, info in servidores.items():
+        if "generativelanguage.googleapis.com" in (info.get("base_url") or ""):
+            return sid
+    return ""
 
 
 class DialogoModelosDeVoz(QDialog):
@@ -128,6 +161,8 @@ class DialogoModelosDeVoz(QDialog):
         corpo.setContentsMargins(0, 0, 4, 0)
         corpo.setSpacing(8)
 
+        self._montar_cartao_live(corpo)
+        self._cartoes_papeis: list = []
         for papel in PAPEIS_VOZ:
             nome, descricao, _ = PAPEIS_INFO[papel]
             cartao = QFrame()
@@ -174,6 +209,7 @@ class DialogoModelosDeVoz(QDialog):
                 bloco.addLayout(linha_voz)
 
             corpo.addWidget(cartao)
+            self._cartoes_papeis.append(cartao)
             self.cmb_servidor[papel] = cmb_s
             self.cmb_modelo[papel] = cmb_m
 
@@ -215,6 +251,92 @@ class DialogoModelosDeVoz(QDialog):
             self.cmb_servidor[papel].currentIndexChanged.connect(
                 lambda _i, p=papel: self._servidor_mudou(p)
             )
+        self.chk_live.toggled.connect(self._live_mudou)
+        self._live_mudou()
+
+    # -- Gemini Live ---------------------------------------------------------------
+    def _montar_cartao_live(self, corpo: QVBoxLayout):
+        self._id_gemini = servidor_gemini(self._servidores)
+        cartao = QFrame()
+        cartao.setProperty("class", "ApiCard")
+        cartao.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        bloco = QVBoxLayout(cartao)
+        bloco.setContentsMargins(12, 8, 12, 10)
+        bloco.setSpacing(6)
+
+        self.chk_live = QCheckBox("⚡ Gemini Live — conversa em tempo real")
+        self.chk_live.setFont(QFont("Sans Serif", 10, QFont.Weight.Bold))
+        self.chk_live.setStyleSheet("QCheckBox { color: #fad094; background: transparent; }")
+        bloco.addWidget(self.chk_live)
+        dica = QLabel(
+            "Um modelo só ouve, pensa e fala, com voz natural e resposta em ~1 s. "
+            "As ações no computador continuam funcionando. Marcado, as três partes "
+            "abaixo não são usadas (ficam salvas para quando desmarcar)."
+        )
+        dica.setWordWrap(True)
+        dica.setStyleSheet("color: #94a3b8; background: transparent;")
+        bloco.addWidget(dica)
+
+        self.linha_live = QWidget()
+        # com seletor: sem ele o "transparente" vaza para a lista das caixas
+        self.linha_live.setObjectName("linhaLive")
+        self.linha_live.setStyleSheet("#linhaLive { background: transparent; }")
+        linha = QHBoxLayout(self.linha_live)
+        linha.setContentsMargins(0, 0, 0, 0)
+        linha.setSpacing(8)
+        self.cmb_modelo_live = self._combo()
+        self.cmb_modelo_live.setToolTip("Modelo do Gemini Live")
+        linha.addWidget(self.cmb_modelo_live, 3)
+        self.cmb_voz_live = self._combo()
+        self.cmb_voz_live.setToolTip("Voz da Metis")
+        for voz in VOZES_LIVE:
+            self.cmb_voz_live.addItem(f"{voz} ({GENERO_VOZ_LIVE.get(voz, 'voz')})", voz)
+        linha.addWidget(self.cmb_voz_live, 2)
+        bloco.addWidget(self.linha_live)
+
+        if not self._id_gemini:
+            self.chk_live.setEnabled(False)
+            self.chk_live.setToolTip("Cadastre o servidor do Gemini (Google) com a sua chave de API.")
+            dica.setText(dica.text() + " Para usar, cadastre antes o servidor do Gemini com a sua chave.")
+        corpo.addWidget(cartao)
+
+    def _modelos_live(self) -> list:
+        if not self._id_gemini:
+            return []
+        nomes = [m["id"].removeprefix("models/") for m in self._catalogo(self._id_gemini)]
+        vivos = [n for n in nomes if e_modelo_live(n)]
+        sugeridos = [n for n in MODELOS_LIVE_SUGERIDOS if n in vivos] or [
+            n for n in MODELOS_LIVE_SUGERIDOS if not vivos]
+        return sugeridos + sorted(n for n in vivos if n not in sugeridos)
+
+    def _preencher_live(self, papeis: dict):
+        live = dict(papeis.get("live") or {})
+        cerebro = papeis.get("cerebro") or {}
+        if not live and e_modelo_live(cerebro.get("modelo", "")):
+            # salvo antes desta opcao existir: o Live estava no lugar do cerebro
+            live = {"ativo": True, "modelo": cerebro.get("modelo"), "voz": cerebro.get("voz")}
+        modelos = self._modelos_live()
+        escolhido = live.get("modelo") or (modelos[0] if modelos else "")
+        if escolhido and escolhido not in modelos:
+            modelos.insert(0, escolhido)
+        self.cmb_modelo_live.clear()
+        for nome in modelos:
+            dica = DICAS_LIVE.get(nome)
+            self.cmb_modelo_live.addItem(f"{nome}  ·  {dica}" if dica else nome, nome)
+        self.cmb_modelo_live.setCurrentIndex(max(0, self.cmb_modelo_live.findData(escolhido)))
+        voz = live.get("voz") if live.get("voz") in VOZES_LIVE else VOZ_LIVE_PADRAO
+        self.cmb_voz_live.setCurrentIndex(max(0, self.cmb_voz_live.findData(voz)))
+        self.chk_live.setChecked(bool(live.get("ativo")) and bool(self._id_gemini))
+
+    def live_ativo(self) -> bool:
+        return self.chk_live.isChecked()
+
+    def _live_mudou(self, *_):
+        ativo = self.live_ativo()
+        _apagar(self.linha_live, not ativo)
+        for cartao in self._cartoes_papeis:
+            _apagar(cartao, ativo)
+        self.btn_igualar.setEnabled(not ativo)
         self._atualizar_avisos()
 
     @staticmethod
@@ -272,7 +394,10 @@ class DialogoModelosDeVoz(QDialog):
                 if not precisa or precisa in (caps or [])
             ]
             return sorted(nomes)
-        return [m["id"] for m in self._catalogo(servidor) if modelo_serve_para(papel, m)]
+        return [
+            m["id"] for m in self._catalogo(servidor)
+            if modelo_serve_para(papel, m) and not (papel == "cerebro" and e_modelo_live(m["id"]))
+        ]
 
     def _definir_modelos(self, papel: str, modelo: str = ""):
         """Enche a lista do papel. Itens: os modelos compativeis (data = nome)
@@ -333,8 +458,12 @@ class DialogoModelosDeVoz(QDialog):
             p = papeis.get(papel) or {}
             self._selecionar_servidor(papel, p.get("servidor") or SERVIDOR_OLLAMA)
             existe = self.cmb_servidor[papel].currentData() == (p.get("servidor") or SERVIDOR_OLLAMA)
-            self._definir_modelos(papel, p.get("modelo", "") if existe else "")
+            modelo = p.get("modelo", "") if existe else ""
+            if papel == "cerebro" and e_modelo_live(modelo):
+                modelo = ""  # o Live tem a opcao dele no topo
+            self._definir_modelos(papel, modelo)
         self.cmb_nome_voz.setEditText((papeis.get("voz") or {}).get("voz") or VOZ_OPENAI_PADRAO)
+        self._preencher_live(papeis)
 
     def _servidor_mudou(self, papel: str):
         self._definir_modelos(papel)
@@ -358,6 +487,13 @@ class DialogoModelosDeVoz(QDialog):
             }
         if resultado["voz"]["servidor"] != SERVIDOR_OLLAMA:
             resultado["voz"]["voz"] = self.cmb_nome_voz.currentText().strip() or VOZ_OPENAI_PADRAO
+        if self._id_gemini:
+            resultado["live"] = {
+                "ativo": self.live_ativo(),
+                "servidor": self._id_gemini,
+                "modelo": self.cmb_modelo_live.currentData() or "",
+                "voz": self.cmb_voz_live.currentData() or VOZ_LIVE_PADRAO,
+            }
         return resultado
 
     # -- avisos e validacao ----------------------------------------------------
@@ -368,7 +504,9 @@ class DialogoModelosDeVoz(QDialog):
         servidor disse do modelo. Nome digitado e desconhecido passa.
         """
         ruins = []
-        for papel, p in self.papeis().items():
+        papeis = self.papeis()
+        for papel in PAPEIS_VOZ:
+            p = papeis[papel]
             modelo = p["modelo"]
             if not modelo:
                 continue
@@ -384,19 +522,24 @@ class DialogoModelosDeVoz(QDialog):
         return ruins
 
     def avisos(self) -> list:
+        if self.live_ativo():
+            nome = (self._servidores.get(self._id_gemini) or {}).get("nome") or "Gemini"
+            return [f"🌐 O áudio da sua fala e a conversa vão para o servidor {nome} (Google), fora do seu computador."]
         papeis = self.papeis()
         avisos = [
             f"⛔ {modelo} não serve como {PAPEIS_INFO[papel][0]} ({PAPEIS_INFO[papel][1]}). Escolha outro da lista."
             for papel, modelo in self.incompativeis()
         ]
         fora = {}
-        for papel, p in papeis.items():
+        for papel in PAPEIS_VOZ:
+            p = papeis[papel]
             if p["servidor"] not in SERVIDORES_LOCAIS:
                 nome = self.cmb_servidor[papel].currentText()
                 fora.setdefault(nome, []).append(PAPEIS_ENVIAM[papel])
         for nome, oque in fora.items():
             avisos.append(f"🌐 {', '.join(oque).capitalize()} vai para o servidor {nome}, fora do seu computador.")
-        locais = {p["modelo"] for p in papeis.values() if p["servidor"] == SERVIDOR_OLLAMA and p["modelo"]}
+        locais = {papeis[p]["modelo"] for p in PAPEIS_VOZ
+                  if papeis[p]["servidor"] == SERVIDOR_OLLAMA and papeis[p]["modelo"]}
         if len(locais) > 1:
             avisos.append(
                 f"⚠️ {len(locais)} modelos diferentes no Ollama ao mesmo tempo: "
@@ -405,6 +548,8 @@ class DialogoModelosDeVoz(QDialog):
         return avisos
 
     def _atualizar_avisos(self, *_):
+        if not hasattr(self, "chk_live"):
+            return
         self.lbl_avisos.setText("\n".join(self.avisos()))
         fora_voz = self.cmb_servidor["voz"].currentData() != SERVIDOR_OLLAMA
         if self.cmb_nome_voz.isHidden() == fora_voz:
@@ -417,7 +562,15 @@ class DialogoModelosDeVoz(QDialog):
             cartao.parentWidget().layout().activate()
 
     def salvar(self):
-        faltando = [PAPEIS_INFO[p][0] for p, v in self.papeis().items() if not v["modelo"]]
+        if self.live_ativo():
+            # As tres partes nao sao usadas com o Live: nao ha o que validar nelas.
+            if not self.cmb_modelo_live.currentData():
+                QMessageBox.warning(self, "Modelos de voz", "Escolha o modelo do Gemini Live.")
+                return
+            self.accept()
+            return
+        papeis = self.papeis()
+        faltando = [PAPEIS_INFO[p][0] for p in PAPEIS_VOZ if not papeis[p]["modelo"]]
         if faltando:
             QMessageBox.warning(
                 self, "Modelos de voz",

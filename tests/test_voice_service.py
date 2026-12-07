@@ -1041,3 +1041,62 @@ class TestTextoDoCerebro(unittest.TestCase):
             ))
         texto = "".join(_openai(handler).responder_stream([]))
         self.assertEqual(texto, "Paris. Precisa de algo? Estou aqui. Custa 3.5 reais.")
+
+
+class TestGeminiCompat(unittest.TestCase):
+    """Particularidades do Gemini no endpoint compatível com OpenAI."""
+
+    def _cliente(self, respostas, pedidos):
+        import httpx
+
+        from agente.services.voice_service import ClienteVozOpenAI
+
+        def tratar(req):
+            pedidos.append(json.loads(req.content))
+            status, corpo = respostas.pop(0)
+            return httpx.Response(status, content=corpo.encode(),
+                                  headers={"content-type": "text/event-stream"})
+
+        c = ClienteVozOpenAI("http://falso/v1", "gemini-x",
+                             http=httpx.Client(transport=httpx.MockTransport(tratar)))
+        c.ESPERAS_SOBRECARGA_S = (0.0, 0.0)
+        return c
+
+    @staticmethod
+    def _sse(*eventos):
+        return "".join(f"data: {json.dumps(e)}\n\n" for e in eventos) + "data: [DONE]\n\n"
+
+    def test_assinatura_volta_na_rodada_seguinte(self):
+        assinatura = {"google": {"thought_signature": "abc123"}}
+        chamada = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0, "id": "c1", "extra_content": assinatura,
+            "function": {"name": "ver", "arguments": "{}"}}]}}]}
+        fala = {"choices": [{"delta": {"content": "Pronto."}}]}
+        pedidos = []
+        c = self._cliente([(200, self._sse(chamada)), (200, self._sse(fala))], pedidos)
+        texto = "".join(c.responder_com_acoes([{"role": "user", "content": "oi"}], [], lambda n, a: "ok"))
+        self.assertEqual(texto, "Pronto.")
+        enviada = pedidos[1]["messages"][1]["tool_calls"][0]
+        self.assertEqual(enviada["extra_content"], assinatura)
+
+    def test_sem_assinatura_nao_manda_campo(self):
+        chamada = {"choices": [{"delta": {"tool_calls": [{
+            "index": 0, "id": "c1", "function": {"name": "ver", "arguments": "{}"}}]}}]}
+        pedidos = []
+        c = self._cliente([(200, self._sse(chamada)), (200, self._sse())], pedidos)
+        list(c.responder_com_acoes([{"role": "user", "content": "oi"}], [], lambda n, a: "ok"))
+        self.assertNotIn("extra_content", pedidos[1]["messages"][1]["tool_calls"][0])
+
+    def test_sobrecarregado_tenta_de_novo(self):
+        fala = {"choices": [{"delta": {"content": "Oi!"}}]}
+        pedidos = []
+        c = self._cliente([(503, '{"error": "high demand"}'), (200, self._sse(fala))], pedidos)
+        self.assertEqual("".join(c.responder_stream([{"role": "user", "content": "oi"}])), "Oi!")
+        self.assertEqual(len(pedidos), 2)
+
+    def test_sobrecarregado_sempre_desiste(self):
+        pedidos = []
+        c = self._cliente([(503, "{}")] * 3, pedidos)
+        with self.assertRaises(Exception):
+            list(c.responder_stream([{"role": "user", "content": "oi"}]))
+        self.assertEqual(len(pedidos), 3)

@@ -73,9 +73,10 @@ PREFERENCIAS_VOZ = {
 AJUSTES_DA_SESSAO = ("voz", "sensibilidade", "som")
 
 # Voz rapida: fecha sozinha se ninguem falar por este tempo (ms).
-SILENCIO_RAPIDO_MS = 8000     # depois de uma resposta
-PRIMEIRA_ESCUTA_MS = 12000    # logo que abre: tempo de pensar no pedido
+SILENCIO_RAPIDO_MS = 15000    # depois de uma resposta
+PRIMEIRA_ESCUTA_MS = 20000    # logo que abre: tempo de pensar no pedido
 NIVEL_DE_FALA = 0.15          # acima disso o usuario esta falando
+FOLGA_FALANDO_MS = 30000      # voce comecou a falar: espera ate isso
 
 
 def _avisar_sistema(texto: str):
@@ -321,6 +322,7 @@ class VoiceMixin:
         worker.level_changed.connect(self._on_voice_level)
         worker.sentence_started.connect(self._on_voice_sentence)
         worker.action_started.connect(self._on_voice_action)
+        worker.speech_started.connect(self._on_voice_speech_started)
         worker.confirm_requested.connect(self._on_voice_confirm_request)
         worker.finished.connect(self._on_voice_finished)
 
@@ -457,6 +459,17 @@ class VoiceMixin:
             tela.empurrar_nivel(nivel)
             if fonte == "usuario" and nivel > NIVEL_DE_FALA and getattr(self, "_voice_rapido", False):
                 self._voice_quick_timer.start(SILENCIO_RAPIDO_MS)  # falando: nao fecha
+
+    def _on_voice_speech_started(self):
+        """O detector ouviu voce comecar a falar: a voz rapida nao fecha agora.
+
+        Vale mesmo para fala baixa, que nao passa de NIVEL_DE_FALA. Quando a
+        fala termina a sessao vai para "pensando" (ou volta a "ouvindo" e a
+        contagem recomeca do zero)."""
+        if getattr(self, "_voice_rapido", False) and getattr(self, "_voice_quick_timer", None):
+            # Uma folga longa em vez de parar: se a "fala" era só barulho e
+            # ninguém responde, a janela ainda se fecha depois.
+            self._voice_quick_timer.start(FOLGA_FALANDO_MS)
 
     def _on_voice_state(self, estado: str):
         self._voice_state = estado

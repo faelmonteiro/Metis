@@ -23,6 +23,7 @@ O áudio NUNCA é gravado em disco: microfone, WAV e reprodução usam só memó
 e pipes.
 """
 import base64
+import contextlib
 import io
 import logging
 import queue
@@ -60,8 +61,11 @@ PROMPT_VOZ = (
 PROMPT_ACOES = (
     " Você também controla o computador do usuário com as ferramentas: abrir "
     "apps e sites, mexer em janelas, volume e música, marcar lembretes, ver o "
-    "clima e o estado do computador, dar o resumo do dia, criar e rodar rotinas "
-    "e pesquisar na web em segundo plano. Quando ele pedir algo que "
+    "clima e o estado do computador, dar o resumo do dia, criar e rodar rotinas, "
+    "pesquisar na web em segundo plano e olhar a tela quando ele pedir "
+    "(olhar_tela). Para o resto, use o terminal "
+    "(executar_comando): com ele você faz quase tudo no Arch Linux dele. "
+    "Quando ele pedir algo que "
     "uma ferramenta faz, CHAME a ferramenta, não diga apenas que vai fazer. "
     "Nunca diga que fez algo antes de receber o resultado da ferramenta; depois "
     "dele, confirme em uma frase curta o que aconteceu, de acordo com o "
@@ -706,6 +710,10 @@ class ClienteVozOpenAI:
                 f"{self.nome}: o servidor não tem como {oque} com o modelo "
                 f"'{self.modelo}' (404). Confira se esse modelo serve para isso."
             )
+        if r.status_code in (502, 503):
+            return RuntimeError(f"{self.nome} está sobrecarregado agora. Tente de novo em instantes.")
+        if r.status_code == 429:
+            return RuntimeError(f"{self.nome}: limite de uso atingido. Espere um pouco e tente de novo.")
         return RuntimeError(f"{self.nome} {r.status_code} ao {oque}: {detalhe}")
 
     def transcrever(self, wav: bytes) -> str:
@@ -732,6 +740,32 @@ class ClienteVozOpenAI:
     # usa duas; mais que isso é o modelo andando em círculo.
     MAX_RODADAS_ACOES = 4
 
+    # "Sobrecarregado" (503) é comum no Gemini e passa em segundos: tenta de
+    # novo antes de desistir. Só antes de qualquer fala, então nada se repete.
+    ESPERAS_SOBRECARGA_S = (1.0, 2.5)
+
+    @contextlib.contextmanager
+    def _abrir_stream_com_retentativa(self, corpo: dict, cancelado: Optional[threading.Event]):
+        esperas = list(self.ESPERAS_SOBRECARGA_S)
+        while True:
+            with self._http.stream(
+                "POST", f"{self.raiz}/chat/completions", headers=self._cabecalhos, json=corpo
+            ) as r:
+                if r.status_code in (502, 503) and esperas:
+                    r.read()
+                else:
+                    if r.status_code >= 400:
+                        raise self._erro(r, "pensar na resposta")
+                    yield r
+                    return
+            espera = esperas.pop(0)
+            logger.info("%s sobrecarregado; tentando de novo em %.1fs", self.nome, espera)
+            if cancelado is not None and cancelado.wait(espera):
+                yield None
+                return
+            if cancelado is None:
+                time.sleep(espera)
+
     def _stream_chat(self, corpo: dict, cancelado: Optional[threading.Event]):
         """Eventos de um /chat/completions em streaming.
 
@@ -743,11 +777,9 @@ class ClienteVozOpenAI:
         filtro = FiltroDePensamento()
         chamadas: dict[int, dict] = {}
         fim_anterior = ""
-        with self._http.stream(
-            "POST", f"{self.raiz}/chat/completions", headers=self._cabecalhos, json=corpo
-        ) as r:
-            if r.status_code >= 400:
-                raise self._erro(r, "pensar na resposta")
+        with self._abrir_stream_com_retentativa(corpo, cancelado) as r:
+            if r is None:
+                return
             for linha in r.iter_lines():
                 if cancelado is not None and cancelado.is_set():
                     return
@@ -781,6 +813,10 @@ class ClienteVozOpenAI:
                         funcao = parte.get("function") or {}
                         c["nome"] += funcao.get("name") or ""
                         c["argumentos"] += funcao.get("arguments") or ""
+                        # o Gemini manda aqui a "thought_signature" e recusa a
+                        # rodada seguinte se ela não voltar igual
+                        if parte.get("extra_content"):
+                            c["extra_content"] = parte["extra_content"]
         if chamadas:
             yield "ferramentas", [chamadas[k] for k in sorted(chamadas)]
 
@@ -847,6 +883,7 @@ class ClienteVozOpenAI:
                         "id": c["id"] or f"acao_{rodada}_{i}",
                         "type": "function",
                         "function": {"name": c["nome"], "arguments": c["argumentos"] or "{}"},
+                        **({"extra_content": c["extra_content"]} if c.get("extra_content") else {}),
                     }
                     for i, c in enumerate(pedidas)
                 ],
@@ -1130,6 +1167,10 @@ class ClienteVozComposto:
         return self.falante.sintetizar_stream(texto, cancelado)
 
 
+# Segundos sem resposta de um servidor na nuvem até a voz desistir do pedido.
+ESPERA_MAX_NUVEM_S = 45.0
+
+
 def completar_papeis(papeis: Optional[dict], modelo_padrao: str = "", cerebro_padrao: str = "") -> dict:
     """Preenche os papéis que faltam com o modelo de áudio do Ollama.
 
@@ -1150,6 +1191,8 @@ def completar_papeis(papeis: Optional[dict], modelo_padrao: str = "", cerebro_pa
         atual["servidor"] = (atual.get("servidor") or SERVIDOR_OLLAMA).strip()
         atual["modelo"] = atual["modelo"].strip()
         completos[papel] = atual
+    if isinstance(papeis.get("live"), dict):
+        completos["live"] = dict(papeis["live"])  # chave do Gemini Live (ver _talvez_sessao_live)
     return completos
 
 
@@ -1196,13 +1239,16 @@ def montar_cliente(
                     f"O servidor '{servidor}' escolhido para o modo voz não existe mais. "
                     "Escolha outro em 🎤 → Configurar modelos de voz."
                 )
+            url = info.get("base_url", "")
+            local = any(h in url for h in ("://localhost", "://127.", "://0.0.0.0", "://[::1]"))
             c = ClienteVozOpenAI(
-                base_url=info.get("base_url", ""),
+                base_url=url,
                 modelo=modelo,
                 api_key=chave_do_servidor(info),
                 voz=p.get("voz") or VOZ_OPENAI_PADRAO,
                 nome=info.get("nome") or servidor,
-                timeout=timeout,
+                # Na nuvem, travou = falhou: melhor avisar do que 2 min mudo.
+                timeout=timeout if local else min(timeout, ESPERA_MAX_NUVEM_S),
                 temperatura=temperatura,
             )
         clientes[chave] = c
@@ -1407,8 +1453,12 @@ class SessaoDeVoz:
         ferramentas: Optional[list[dict]] = None,
         executar_acao: Optional[Callable[[str, dict], str]] = None,
         ao_acao: Callable[[str, dict], None] = _nada,
+        ao_inicio_fala: Callable[[], None] = _nada,
     ):
         self.cliente = cliente
+        # O detector percebeu que o usuário começou a falar (VAD, não volume):
+        # a voz rápida usa para não se fechar no meio de uma fala baixa.
+        self.ao_inicio_fala = ao_inicio_fala
         # Ações no computador: só com cérebro que chama ferramentas.
         self.ferramentas = list(ferramentas or []) if executar_acao else []
         self.executar_acao = executar_acao
@@ -1558,6 +1608,8 @@ class SessaoDeVoz:
             ev = self.detector.processar(q, exigente=self._falando.is_set())
             if ev is None:
                 continue
+            if ev.tipo == "inicio":
+                self.ao_inicio_fala()
             if ev.tipo == "inicio" and self._ocupado.is_set():
                 logger.info("Voz: interrompido pelo usuário")
                 self._interromper.set()
@@ -1576,6 +1628,8 @@ class SessaoDeVoz:
             self._ocupado.set()
             try:
                 self._turno(pcm)
+            except httpx.TimeoutException:
+                self.ao_erro("O servidor de IA demorou demais para responder. Tente de novo.")
             except httpx.HTTPError as e:
                 self.ao_erro(f"Falha ao falar com o servidor de IA: {e}")
             except RuntimeError as e:
@@ -1774,6 +1828,11 @@ def criar_sessao_do_config(
     )
     if buscar_servidor is None:
         from agente.providers_manager import obter_servidor_customizado as buscar_servidor
+    sessao_live = _talvez_sessao_live(papeis, buscar_servidor, historico, callbacks)
+    if sessao_live is not None:
+        for chave, valor in (ajustes or {}).items():
+            sessao_live.ajustar(chave, valor)
+        return sessao_live
     cliente = montar_cliente(
         papeis,
         buscar_servidor=buscar_servidor,
@@ -1808,3 +1867,66 @@ def criar_sessao_do_config(
     for chave, valor in (ajustes or {}).items():
         sessao.ajustar(chave, valor)
     return sessao
+
+
+def _talvez_sessao_live(papeis: dict, buscar_servidor, historico, callbacks: dict):
+    """Gemini Live ligado? Então a conversa toda vai por ele.
+
+    Ligado = `papeis["live"]["ativo"]` (a opção do diálogo de modelos de voz)
+    ou, por compatibilidade, um modelo Live escolhido como cérebro. O Live
+    ouve e fala sozinho: os três papéis clássicos não são usados (nem
+    carregados), mas continuam salvos para quando ele for desligado.
+    Devolve None para o modo clássico.
+    """
+    from agente import config
+    from agente.services.voice_live import VOZ_LIVE_PADRAO, VOZES_LIVE, SessaoLive, e_modelo_live
+
+    live = papeis.get("live") or {}
+    if live.get("ativo"):
+        cerebro = live
+    else:
+        cerebro = papeis.get("cerebro") or {}
+        if not e_modelo_live(cerebro.get("modelo", "")):
+            return None
+    modelo = cerebro.get("modelo", "")
+    if not modelo:
+        raise RuntimeError("Escolha o modelo do Gemini Live em 🎤 → Configurar modelos de voz.")
+    if (cerebro.get("servidor") or "").lower() == SERVIDOR_OLLAMA:
+        return None
+    info = buscar_servidor(cerebro.get("servidor", "")) or {}
+    if "generativelanguage.googleapis.com" not in info.get("base_url", ""):
+        raise RuntimeError(
+            f"O modelo '{modelo}' é de tempo real (Live) e só funciona no servidor do Gemini."
+        )
+    chave = chave_do_servidor(info)
+    if not chave:
+        raise RuntimeError("Falta a chave do Gemini (GEMINI_API_KEY no .env).")
+
+    acoes = {}
+    if config.VOICE_ACTIONS:
+        from agente import acoes as catalogo
+        from agente.acoes.base import definir_cerebro
+
+        acoes = {"ferramentas": catalogo.declaracoes_openai(), "executar_acao": catalogo.executar}
+        # Pesquisas em segundo plano pensam em texto: um modelo comum do mesmo servidor.
+        texto = [m for m in info.get("modelos") or [] if not e_modelo_live(m)]
+        if texto:
+            definir_cerebro(ClienteVozOpenAI(
+                base_url=info["base_url"], modelo=texto[0], api_key=chave,
+                nome=info.get("nome") or "Gemini", timeout=ESPERA_MAX_NUVEM_S,
+            ))
+    voz_live = cerebro.get("voz") if cerebro.get("voz") in VOZES_LIVE else VOZ_LIVE_PADRAO
+    return SessaoLive(
+        api_key=chave,
+        modelo=modelo,
+        voz=voz_live,
+        microfone=Microfone(fonte=config.VOICE_MIC_SOURCE),
+        detector=DetectorDeFala(
+            silencio_ms=config.VOICE_SILENCE_MS, fator_exigente=config.VOICE_BARGE_IN_FACTOR,
+        ),
+        historico=historico,
+        interromper_por_voz=config.VOICE_BARGE_IN,
+        som_pode_falar=config.VOICE_EARCON,
+        **acoes,
+        **callbacks,
+    )

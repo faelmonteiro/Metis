@@ -456,6 +456,7 @@ class VoiceWorker(QObject):
     sentence_started = pyqtSignal(str)      # frase do Metis que comecou a soar (legenda)
     action_started = pyqtSignal(str)        # acao no computador comecando ("abrir app: firefox")
     confirm_requested = pyqtSignal(str)     # acao sem volta: pergunta Sim/Nao na tela
+    speech_started = pyqtSignal()           # o detector ouviu o usuario comecar a falar
     finished = pyqtSignal()
 
     # Sem resposta na tela em tanto tempo, a acao nao acontece.
@@ -483,6 +484,7 @@ class VoiceWorker(QObject):
             ao_nivel=self.level_changed.emit,
             ao_frase=self.sentence_started.emit,
             ao_acao=self._ao_acao,
+            ao_inicio_fala=self.speech_started.emit,
         )
 
     def _ao_estado(self, estado: str):

@@ -35,6 +35,7 @@ class _WorkerFalso(QObject):
     sentence_started = pyqtSignal(str)
     action_started = pyqtSignal(str)
     confirm_requested = pyqtSignal(str)
+    speech_started = pyqtSignal()
     finished = pyqtSignal()
 
     criados = []
@@ -604,3 +605,71 @@ class TestDialogoModelosDeVoz(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDialogoGeminiLive(unittest.TestCase):
+    """A opcao "Gemini Live" do dialogo de modelos de voz."""
+
+    GEMINI = {"id": "gemini", "nome": "Gemini",
+              "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+              "modelos": ["gemini-flash-lite-latest", "gemini-4-live", "gemini-3.8-live"]}
+    CLASSICO = {"ouvido": {"servidor": "ollama", "modelo": "lfm3-audio:2b"},
+                "cerebro": {"servidor": "gemini", "modelo": "gemini-flash-lite-latest"},
+                "voz": {"servidor": "ollama", "modelo": "lfm3-audio:2b"}}
+    OLLAMA = {"lfm3-audio:2b": ["completion", "audio", "speech"]}
+
+    def setUp(self):
+        _janela()
+        from agente.gui.dialogs.voice_models import DialogoModelosDeVoz
+        self.Dlg = DialogoModelosDeVoz
+
+    def _dlg(self, papeis, servidores=None):
+        d = self.Dlg(papeis, servidores or [self.GEMINI], self.OLLAMA)
+        self.addCleanup(d.deleteLater)
+        return d
+
+    def test_marcar_liga_o_live_e_guarda_o_classico(self):
+        d = self._dlg(self.CLASSICO)
+        self.assertFalse(d.live_ativo())
+        d.chk_live.setChecked(True)
+        papeis = d.papeis()
+        self.assertEqual(papeis["live"], {"ativo": True, "servidor": "gemini",
+                                          "modelo": "gemini-3.8-live", "voz": "Kore"})
+        self.assertEqual(papeis["cerebro"], self.CLASSICO["cerebro"])  # intacto
+        self.assertFalse(d._cartoes_papeis[0].isEnabled())
+        self.assertIn("Google", d.lbl_avisos.text())
+
+    def test_sugeridos_primeiro_e_cerebro_sem_modelos_live(self):
+        d = self._dlg(self.CLASSICO)
+        modelos = [d.cmb_modelo_live.itemData(i) for i in range(d.cmb_modelo_live.count())]
+        self.assertEqual(modelos, ["gemini-3.8-live", "gemini-4-live"])
+        cmb = d.cmb_modelo["cerebro"]
+        cerebros = [cmb.itemData(i) for i in range(cmb.count())]
+        self.assertNotIn("gemini-4-live", cerebros)
+
+    def test_salvo_com_live_volta_marcado_com_voz(self):
+        d = self._dlg(dict(self.CLASSICO, live={"ativo": True, "servidor": "gemini",
+                                                "modelo": "gemini-4-live", "voz": "Puck"}))
+        self.assertTrue(d.live_ativo())
+        self.assertEqual(d.papeis()["live"]["modelo"], "gemini-4-live")
+        self.assertEqual(d.papeis()["live"]["voz"], "Puck")
+        d.chk_live.setChecked(False)
+        self.assertTrue(d._cartoes_papeis[0].isEnabled())
+        self.assertFalse(d.papeis()["live"]["ativo"])
+
+    def test_live_antigo_no_lugar_do_cerebro_vira_a_opcao(self):
+        d = self._dlg(dict(self.CLASSICO, cerebro={"servidor": "gemini", "modelo": "gemini-3.8-live"}))
+        self.assertTrue(d.live_ativo())
+        self.assertEqual(d.papeis()["cerebro"]["modelo"], "gemini-flash-lite-latest")
+
+    def test_com_live_salva_mesmo_com_partes_classicas_incompletas(self):
+        d = self._dlg({"live": {"ativo": True, "servidor": "gemini", "modelo": "gemini-3.8-live"}})
+        with mock.patch("agente.gui.dialogs.voice_models.QMessageBox") as caixa:
+            d.salvar()
+        caixa.warning.assert_not_called()
+        self.assertEqual(d.result(), 1)
+
+    def test_sem_servidor_gemini_a_opcao_fica_desligada(self):
+        d = self._dlg(self.CLASSICO, servidores=[{"id": "groq", "nome": "Groq", "modelos": []}])
+        self.assertFalse(d.chk_live.isEnabled())
+        self.assertNotIn("live", d.papeis())

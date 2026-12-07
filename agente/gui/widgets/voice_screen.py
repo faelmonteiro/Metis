@@ -366,7 +366,10 @@ class TelaDeVoz(QWidget):
 
     def definir_estado(self, estado: str):
         self._estado = estado
-        self._erro = ""
+        # O erro de um pedido fica na tela até o próximo: a sessão volta a
+        # "ouvindo" logo depois de falhar, e apagar ali o escondia na hora.
+        if estado in {"aquecendo", "pensando"}:
+            self._erro = ""
         if estado == "aquecendo":
             self.lbl_legenda.clear()
         if estado in {"aquecendo", "encerrado"}:
