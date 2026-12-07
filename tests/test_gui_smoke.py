@@ -226,7 +226,7 @@ METODOS_ESPERADOS = frozenset({
     "init_ui", "keyPressEvent", "mover_para_canto_superior_direito",
     "navigate_menu", "navigate_oracles", "on_agent_options_updated",
     "on_apis_updated", "on_font_family_selected", "on_font_size_selected",
-    "on_glow_toggled", "on_opacity_slider_changed",
+    "on_glow_toggled", "on_opacity_slider_changed", "on_voice_opacity_changed",
     "on_session_selected", "open_appearance_page", "open_file_dialog",
     "open_oracles_page", "open_sessions_page", "prefill_prompt", "prompt_add_model",
     "prompt_edit_custom_server", "prompt_remove_model", "rebuild_oracle_buttons",

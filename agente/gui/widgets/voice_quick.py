@@ -7,6 +7,10 @@ liga, encerra e passa os sinais é o `VoiceMixin` (ver `pages/voice.py`).
 Atalhos: Espaço interrompe, M silencia, Esc encerra. O ⤢ passa a conversa
 para o Metis completo.
 
+Não tem moldura nem cartão: só o holograma e as legendas "flutuando" sobre
+a tela (o texto leva sombra para ser lido em qualquer fundo). Os botões do
+topo aparecem quando o mouse passa por cima.
+
 O título "Voz rápida" não pode conter "Metis": a janela principal se acha
 pelo título (`toggle_or_focus`) e confundiria as duas. É também por ele que a
 regra do Hyprland deixa esta janela flutuante, fixa e no alto da tela.
@@ -16,7 +20,15 @@ import html
 
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from agente.gui.widgets.voice import ESTADOS_VOZ
 from agente.gui.widgets.voice_confirm import BarraDeConfirmacao
@@ -24,6 +36,11 @@ from agente.gui.widgets.voice_hologram import HologramaDeVoz
 
 TITULO = "Voz rápida"
 LARGURA, ALTURA = 340, 420
+# Sem fundo atrás, o holograma precisa de traços mais fortes para aparecer.
+INTENSIDADE = 1.7
+# Preferência do Manto de Íris (porcentagem): opacidade da Metis na voz rápida.
+PREF_OPACIDADE = "voice_quick_opacity"
+OPACIDADE_PADRAO, OPACIDADE_MINIMA = 100, 20
 
 _QSS_BOTAO = """
 QPushButton {
@@ -33,6 +50,24 @@ QPushButton {
 QPushButton:hover { color: #fad094; }
 QPushButton:checked { color: #f87171; }
 """
+
+
+def _sombra(widget: QWidget, raio: float = 10):
+    """Contorno escuro e difuso: o texto continua legível sobre fundo claro."""
+    efeito = QGraphicsDropShadowEffect(widget)
+    efeito.setBlurRadius(raio)
+    efeito.setOffset(0, 0)
+    efeito.setColor(QColor(0, 0, 0, 230))
+    widget.setGraphicsEffect(efeito)
+
+
+def _opacidade_salva() -> int:
+    from agente.providers_manager import obter_preferencia
+
+    try:
+        return int(obter_preferencia(PREF_OPACIDADE, OPACIDADE_PADRAO))
+    except (TypeError, ValueError):
+        return OPACIDADE_PADRAO
 
 
 def _botao(texto: str, dica: str) -> QPushButton:
@@ -64,7 +99,9 @@ class JanelaVozRapida(QWidget):
         layout.setContentsMargins(14, 10, 10, 14)
         layout.setSpacing(4)
 
-        topo = QHBoxLayout()
+        self.topo = QWidget()
+        topo = QHBoxLayout(self.topo)
+        topo.setContentsMargins(0, 0, 0, 0)
         nome = QLabel("METIS · voz")
         nome.setFont(QFont("Sans Serif", 8, QFont.Weight.DemiBold))
         nome.setStyleSheet("color: rgba(250,208,148,0.75); background: transparent; letter-spacing: 2px;")
@@ -79,11 +116,16 @@ class JanelaVozRapida(QWidget):
         self.btn_fechar.clicked.connect(self.cancelar.emit)
         for btn in (self.btn_mudo, self.btn_expandir, self.btn_fechar):
             topo.addWidget(btn)
-        layout.addLayout(topo)
+        self._opacidade_topo = QGraphicsOpacityEffect(self.topo)
+        self.topo.setGraphicsEffect(self._opacidade_topo)
+        self._mostrar_topo(False)
+        layout.addWidget(self.topo)
 
         self.avatar = HologramaDeVoz()
         self.avatar.setMinimumSize(200, 200)
         self.avatar.cantos = False
+        self.avatar.intensidade = INTENSIDADE
+        self.definir_opacidade(_opacidade_salva())
         self.avatar.clicado.connect(self._pedir_interrupcao)
         layout.addWidget(self.avatar, 1)
 
@@ -95,11 +137,14 @@ class JanelaVozRapida(QWidget):
         self.lbl_legenda.setStyleSheet("color: #e2e8f0; background: transparent; padding: 0 6px;")
         self.lbl_legenda.setMinimumHeight(38)
         self.lbl_legenda.setMaximumHeight(54)
+        _sombra(self.lbl_legenda)
         layout.addWidget(self.lbl_legenda)
 
         self.lbl_estado = QLabel()
         self.lbl_estado.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_estado.setFont(QFont("Sans Serif", 10, QFont.Weight.Medium))
+        self.lbl_estado.setWordWrap(True)  # erros têm mais de uma linha
+        _sombra(self.lbl_estado)
         layout.addWidget(self.lbl_estado)
 
         self.barra_confirmacao = BarraDeConfirmacao()
@@ -115,7 +160,10 @@ class JanelaVozRapida(QWidget):
 
     def definir_estado(self, estado: str):
         self._estado = estado
-        self._erro = ""
+        # O erro de um pedido fica na tela até o próximo: a sessão volta a
+        # "ouvindo" logo depois de falhar, e apagar ali o escondia na hora.
+        if estado in {"aquecendo", "pensando"}:
+            self._erro = ""
         if estado == "aquecendo":
             self.lbl_legenda.clear()
         if estado in {"aquecendo", "encerrado"}:
@@ -167,6 +215,26 @@ class JanelaVozRapida(QWidget):
         self.lbl_estado.setText(texto)
         self.lbl_estado.setStyleSheet(f"color: {cor}; background: transparent;")
 
+    def _mostrar_topo(self, visivel: bool):
+        """Os botões somem sem tirar o lugar: o holograma não pula."""
+        self._opacidade_topo.setOpacity(1.0 if visivel else 0.0)
+
+    def enterEvent(self, event):
+        self._mostrar_topo(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._mostrar_topo(False)
+        super().leaveEvent(event)
+
+    def definir_opacidade(self, porcento: int):
+        """Opacidade da Metis (holograma) em %, de OPACIDADE_MINIMA a 100.
+
+        A legenda e o estado não mudam: continuam legíveis."""
+        porcento = max(OPACIDADE_MINIMA, min(100, int(porcento)))
+        self.avatar.opacidade = porcento / 100
+        self.avatar.update()
+
     def _alternar_mudo(self, mudo: bool):
         self.btn_mudo.setText("🔇" if mudo else "🎤")
         self.avatar.set_mudo(mudo)
@@ -191,12 +259,16 @@ class JanelaVozRapida(QWidget):
             super().keyPressEvent(event)
 
     def paintEvent(self, _event):
-        """Cartão escuro de cantos arredondados, com borda dourada fina."""
+        """Fundo totalmente transparente. Só a pergunta de confirmação ganha
+        uma placa escura, enquanto está na tela."""
+        barra = self.barra_confirmacao
+        if barra.isHidden():
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         caminho = QPainterPath()
-        caminho.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 18, 18)
-        p.fillPath(caminho, QColor(11, 16, 30, 238))
-        p.setPen(QPen(QColor(250, 208, 148, 70), 1.2))
+        caminho.addRoundedRect(QRectF(barra.geometry()).adjusted(-6, -4, 6, 4), 12, 12)
+        p.fillPath(caminho, QColor(11, 16, 30, 225))
+        p.setPen(QPen(QColor(250, 208, 148, 90), 1.0))
         p.drawPath(caminho)
         p.end()

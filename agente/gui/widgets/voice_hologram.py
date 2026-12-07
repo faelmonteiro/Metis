@@ -142,6 +142,13 @@ class HologramaDeVoz(QWidget):
         self._luz = QColor(CINZA)
         self._acende = 0.0               # 0 = apagado, 1 = aceso (transição suave)
         self.cantos = True               # cantoneiras de HUD (a janelinha já tem borda)
+        # Força dos traços translúcidos (anéis, coroa, colunas). Sem fundo
+        # atrás (voz rápida, direto sobre o papel de parede) eles somem: lá
+        # a janela pede mais.
+        self.intensidade = 1.0
+        # Opacidade geral do desenho, 0..1 (Manto de Íris → Metis Voice). No
+        # Wayland o Qt não muda a opacidade da janela, então é feita aqui.
+        self.opacidade = 1.0
 
         self._vista = _rx(_INCLINACAO)
         self._meandro = _meandro(0.80, 0.96, 26)
@@ -299,8 +306,9 @@ class HologramaDeVoz(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.setOpacity(self.opacidade)
         cx, cy, R = self._cena()
-        luz, n, k = self._luz, self._nivel, 0.35 + 0.65 * self._acende
+        luz, n, k = self._luz, self._nivel, (0.35 + 0.65 * self._acende) * self.intensidade
 
         if self.cantos:
             self._pintar_cantos(p, luz)
@@ -484,7 +492,8 @@ class HologramaDeVoz(QWidget):
         tremor = 0.0
         if self._acende < 0.6:
             tremor = 0.08 * math.sin(self._fase * 37.0) * math.sin(self._fase * 5.3)
-        p.setOpacity(max(0.25, min(1.0, 0.40 + 0.60 * self._acende + tremor)))
+        p.setOpacity(max(0.25, min(1.0, (0.40 + 0.60 * self._acende + tremor) * self.intensidade))
+                     * self.opacidade)
         dy = math.sin(self._fase * 1.3) * R * 0.012
         p.drawPixmap(QPointF(x, y + dy), self._busto)
 
@@ -494,7 +503,7 @@ class HologramaDeVoz(QWidget):
         pos = ((self._fase / ciclo) % 1.3 - 0.15)
         faixa = QRectF(x, y + dy + alt * (1.0 - pos) - alt * 0.06, self._busto.width(), alt * 0.12)
         p.setClipRect(faixa)
-        p.setOpacity(0.07 + 0.22 * (1.0 - self._acende) + 0.14 * n)
+        p.setOpacity((0.07 + 0.22 * (1.0 - self._acende) + 0.14 * n) * self.opacidade)
         p.drawPixmap(QPointF(x, y + dy), self._tinta(luz))
         p.restore()
 
