@@ -74,6 +74,8 @@ PROMPT_ACOES = (
     "Para criar ou consertar código, use programar: ele salva os arquivos numa "
     "pasta dentro de Documentos/Metis/Codigo (ou na pasta indicada), faz cópia "
     "antes de sobrescrever e permite desfazer. "
+    "Para mandar uma mensagem, use mandar_mensagem pelo WhatsApp ou Telegram Web; "
+    "confirme o destinatário e o texto na tela antes do envio. "
     "Para o resto, use o terminal "
     "(executar_comando): com ele você faz quase tudo no Arch Linux dele. "
     "Só aja quando ele PEDIR algo para fazer ou saber; se ele apenas comentar "

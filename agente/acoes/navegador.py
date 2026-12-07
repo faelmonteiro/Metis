@@ -180,7 +180,80 @@ _JS = r"""
   const ler = () => ({titulo: document.title, url: location.href,
                       texto: (document.body ? document.body.innerText : "").slice(0, args.max)});
 
-  const f = {marcar, preencher, clicar, ler}[args.acao];
+  const mensagem = () => {
+    const visiveis = (seletor) => [...document.querySelectorAll(seletor)].filter(visivel);
+    const primeiro = (seletores) => {
+      for (const seletor of seletores || []) {
+        const el = visiveis(seletor)[0];
+        if (el) return el;
+      }
+      return null;
+    };
+    const textoCampo = (el) => el.isContentEditable ? el.innerText : el.value;
+    const definirTexto = (el, texto) => {
+      el.focus();
+      if (el.isContentEditable) {
+        document.execCommand("selectAll");
+        document.execCommand("insertText", false, texto);
+      } else {
+        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value").set.call(el, texto);
+        el.dispatchEvent(new Event("input", {bubbles: true}));
+        el.dispatchEvent(new Event("change", {bubbles: true}));
+      }
+    };
+    const estado = () => {
+      const busca = primeiro(args.busca || []);
+      const compositor = primeiro(args.compositor || []);
+      const texto = document.body ? document.body.innerText : "";
+      const qr = primeiro(args.qr || []);
+      return {busca: !!busca, compositor: !!compositor, texto: texto.slice(0, 2500), qr: !!qr,
+              valor: compositor ? textoCampo(compositor) : ""};
+    };
+    const acharContato = () => {
+      const pedido = norm(args.contato);
+      const encontrados = [];
+      for (const seletor of args.contatos || []) {
+        for (const el of visiveis(seletor)) {
+          const rotulo = el.getAttribute("title") || el.getAttribute("aria-label") || el.innerText || "";
+          if (norm(rotulo) === pedido && !encontrados.includes(el)) encontrados.push(el);
+        }
+      }
+      return encontrados;
+    };
+    if (args.operacao === "estado") return estado();
+    if (args.operacao === "preencher_busca" || args.operacao === "preencher_compositor") {
+      const el = primeiro(args.operacao === "preencher_busca" ? args.busca : args.compositor);
+      if (!el) return {erro: "campo_nao_encontrado"};
+      definirTexto(el, args.texto);
+      return {ok: true, valor: textoCampo(el)};
+    }
+    if (args.operacao === "contato") {
+      const encontrados = acharContato();
+      if (encontrados.length !== 1) return {quantidade: encontrados.length};
+      if (args.clicar) encontrados[0].click();
+      return {quantidade: 1};
+    }
+    if (args.operacao === "cabecalho") {
+      const pedido = norm(args.contato);
+      for (const seletor of args.titulos || []) {
+        for (const el of visiveis(seletor)) {
+          const rotulo = el.getAttribute("title") || el.getAttribute("aria-label") || el.innerText || "";
+          if (norm(rotulo) === pedido) return {ok: true};
+        }
+      }
+      return {ok: false};
+    }
+    if (args.operacao === "confirmar") {
+      const compositor = primeiro(args.compositor || []);
+      if (!compositor || textoCampo(compositor) !== args.texto) return {ok: false};
+      compositor.focus();
+      return {ok: true};
+    }
+    return {erro: "operacao_invalida"};
+  };
+
+  const f = {marcar, preencher, clicar, ler, mensagem}[args.acao];
   return JSON.stringify(f());
 }
 """
