@@ -23,6 +23,14 @@ def _is_small_model(provedor: str) -> bool:
 
 
 def build_system_prompt(provedor: str = "", compacto: bool = False) -> str:
+    """O prompt de sistema do chat + a memória de longo prazo (o que a Metis
+    sabe sobre o usuário, ver `agente.memoria`), também com prompt customizado."""
+    from agente.memoria import texto_para_prompt
+
+    return _prompt_base(provedor, compacto) + texto_para_prompt()
+
+
+def _prompt_base(provedor: str = "", compacto: bool = False) -> str:
     """
     Constrói o System Prompt dinâmico.
     - Se há um prompt customizado (SYSTEM_PROMPT env), usa ele.

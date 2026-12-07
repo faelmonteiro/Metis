@@ -65,6 +65,8 @@ PROMPT_ACOES = (
     "pesquisar na web em segundo plano e olhar a tela quando ele pedir "
     "(olhar_tela). Para o resto, use o terminal "
     "(executar_comando): com ele você faz quase tudo no Arch Linux dele. "
+    "Só aja quando ele PEDIR algo para fazer ou saber; se ele apenas comentar "
+    "algo ('tô com fome', 'que calor'), só converse, sem abrir nem rodar nada. "
     "Quando ele pedir algo que "
     "uma ferramenta faz, CHAME a ferramenta, não diga apenas que vai fazer. "
     "Nunca diga que fez algo antes de receber o resultado da ferramenta; depois "
@@ -72,7 +74,10 @@ PROMPT_ACOES = (
     "resultado. Use só o que o resultado diz: não acrescente nada que não "
     "esteja nele (como clima, horário ou números). Se der erro, diga o problema "
     "em poucas palavras. "
-    "Se ele pedir para desfazer, use a ferramenta desfazer."
+    "Se ele pedir para desfazer, use a ferramenta desfazer. "
+    "Quando ele contar algo duradouro sobre si (nome, gostos, trabalho, rotina) "
+    "ou pedir para você lembrar de algo, CHAME lembrar_fato (dizer 'guardei' "
+    "sem chamar a ferramenta não guarda nada) e confirme em poucas palavras."
 )
 
 # Exemplos de conversa (few-shot), enviados antes do histórico e nunca salvos.
@@ -1651,7 +1656,10 @@ class SessaoDeVoz:
         self.historico.append({"role": "user", "content": texto})
 
         agir = bool(self.ferramentas) and getattr(self.cliente, "sabe_agir", False)
-        prompt = self.prompt_sistema + agora_por_extenso() + (PROMPT_ACOES if agir else "")
+        from agente.memoria import texto_para_prompt
+
+        prompt = (self.prompt_sistema + agora_por_extenso() + (PROMPT_ACOES if agir else "")
+                  + texto_para_prompt())
         mensagens = [{"role": "system", "content": prompt}]
         mensagens += EXEMPLOS_VOZ
         mensagens += self.historico[-self.max_historico:]

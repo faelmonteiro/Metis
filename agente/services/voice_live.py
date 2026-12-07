@@ -31,6 +31,7 @@ import threading
 import time
 from typing import Callable, Optional
 
+from agente.memoria import texto_para_prompt
 from agente.services.voice_service import (
     PROMPT_ACOES,
     PROMPT_VOZ,
@@ -259,6 +260,7 @@ class SessaoLive:
         prompt = self.prompt_sistema + agora_por_extenso()
         if self.ferramentas:
             prompt += PROMPT_ACOES
+        prompt += texto_para_prompt()
         anteriores = self.historico[-self.max_historico:]
         if anteriores and not self._retomar:
             quem = {"user": "Usuário", "assistant": "Metis"}
