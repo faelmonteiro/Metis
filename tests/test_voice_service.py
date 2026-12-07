@@ -1100,3 +1100,32 @@ class TestGeminiCompat(unittest.TestCase):
         with self.assertRaises(Exception):
             list(c.responder_stream([{"role": "user", "content": "oi"}]))
         self.assertEqual(len(pedidos), 3)
+
+
+class TestChamadasParalelas(TestGeminiCompat):
+    """Duas ferramentas na mesma resposta."""
+
+    def _rodar(self, *eventos):
+        pedidos, rodadas = [], []
+        c = self._cliente([(200, self._sse(*eventos)), (200, self._sse())], pedidos)
+        list(c.responder_com_acoes([{"role": "user", "content": "oi"}], [],
+                                   lambda n, a: rodadas.append((n, a)) or "ok"))
+        return rodadas, pedidos
+
+    def test_gemini_mesmo_indice_ids_diferentes(self):
+        um = {"index": 0, "id": "a", "function": {"name": "lembrar_fato", "arguments": '{"fato": "um"}'}}
+        dois = {"index": 0, "id": "b", "function": {"name": "lembrar_fato", "arguments": '{"fato": "dois"}'}}
+        rodadas, pedidos = self._rodar({"choices": [{"delta": {"tool_calls": [um]}}]},
+                                       {"choices": [{"delta": {"tool_calls": [dois]}}]})
+        self.assertEqual(rodadas, [("lembrar_fato", {"fato": "um"}), ("lembrar_fato", {"fato": "dois"})])
+        self.assertEqual([t["id"] for t in pedidos[1]["messages"][1]["tool_calls"]], ["a", "b"])
+
+    def test_openai_id_so_no_primeiro_pedaco(self):
+        eventos = [
+            {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "a", "function": {"name": "ver", "arguments": ""}}]}}]},
+            {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": '{"x": '}}]}}]},
+            {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "1}"}}]}}]},
+            {"choices": [{"delta": {"tool_calls": [{"index": 1, "id": "b", "function": {"name": "ver", "arguments": "{}"}}]}}]},
+        ]
+        rodadas, _ = self._rodar(*eventos)
+        self.assertEqual(rodadas, [("ver", {"x": 1}), ("ver", {})])

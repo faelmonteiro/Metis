@@ -780,7 +780,8 @@ class ClienteVozOpenAI:
         import json
 
         filtro = FiltroDePensamento()
-        chamadas: dict[int, dict] = {}
+        chamadas: list[dict] = []
+        por_indice: dict = {}   # index do servidor -> posição em `chamadas`
         fim_anterior = ""
         with self._abrir_stream_com_retentativa(corpo, cancelado) as r:
             if r is None:
@@ -811,10 +812,18 @@ class ClienteVozOpenAI:
                         trecho = _FRASE_EMENDADA.sub(r"\1 ", trecho)
                         fim_anterior = trecho[-1]
                         yield "texto", trecho
-                    # pedaços de chamada de ferramenta chegam aos poucos, por índice
+                    # Pedaços de chamada de ferramenta chegam aos poucos, por índice
+                    # (OpenAI: o id só no primeiro pedaço). O Gemini manda cada
+                    # chamada paralela inteira, TODAS com o mesmo índice e ids
+                    # diferentes: id novo no mesmo índice = chamada nova.
                     for parte in delta.get("tool_calls") or []:
-                        c = chamadas.setdefault(parte.get("index", 0), {"id": "", "nome": "", "argumentos": ""})
-                        c["id"] = parte.get("id") or c["id"]
+                        indice, pid = parte.get("index", 0), parte.get("id")
+                        pos = por_indice.get(indice)
+                        if pos is None or (pid and chamadas[pos]["id"] and pid != chamadas[pos]["id"]):
+                            chamadas.append({"id": "", "nome": "", "argumentos": ""})
+                            pos = por_indice[indice] = len(chamadas) - 1
+                        c = chamadas[pos]
+                        c["id"] = pid or c["id"]
                         funcao = parte.get("function") or {}
                         c["nome"] += funcao.get("name") or ""
                         c["argumentos"] += funcao.get("arguments") or ""
@@ -823,7 +832,7 @@ class ClienteVozOpenAI:
                         if parte.get("extra_content"):
                             c["extra_content"] = parte["extra_content"]
         if chamadas:
-            yield "ferramentas", [chamadas[k] for k in sorted(chamadas)]
+            yield "ferramentas", chamadas
 
     def responder_stream(
         self, mensagens: list[dict], cancelado: Optional[threading.Event] = None
