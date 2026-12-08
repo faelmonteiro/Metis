@@ -415,10 +415,9 @@ ACOES = [
     {
         "nome": "clicar_em",
         "descricao": (
-            "Clica num botão, link, menu ou aba DENTRO do programa que o usuário está usando, "
-            "achando o TEXTO dele na tela ('clica em Salvar', 'abre o menu Arquivo'). Passe o "
-            "texto exatamente como aparece no botão; nunca invente coordenadas. Se ela disser "
-            "que achou mais de um, pergunte qual e chame de novo com ocorrencia."
+            "Clica num botão, link, menu ou aba do programa aberto, achando o TEXTO dele "
+            "na tela ('clica em Salvar'). Passe o texto como aparece; nunca invente "
+            "coordenadas. Se achar mais de um, pergunte qual e repita com ocorrencia."
         ),
         "parametros": {
             "type": "object",
@@ -456,9 +455,8 @@ ACOES = [
     {
         "nome": "apertar_teclas",
         "descricao": (
-            "Aperta uma tecla ou atalho na janela que o usuário estava usando: 'ctrl+s' (salvar), "
-            "'ctrl+t', 'alt+f4', 'enter', 'esc', 'tab', 'f5', setas ('baixo'). Use para "
-            "atalhos de programa; janelas do sistema têm ações próprias."
+            "Aperta tecla ou atalho na janela atual ('ctrl+s', 'alt+f4', 'enter', 'esc', "
+            "'baixo'). Para atalhos de programa; janelas do sistema têm ações próprias."
         ),
         "parametros": {
             "type": "object",

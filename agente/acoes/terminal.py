@@ -326,16 +326,12 @@ ACOES = [
     {
         "nome": "executar_comando",
         "descricao": (
-            "Roda um comando no terminal (bash) do Arch Linux do usuário e devolve a saída. "
-            "Use para o que nenhuma outra ferramenta faz: instalar ou atualizar programas "
-            "(pacman, yay), arquivos e pastas, converter mídia (ffmpeg), consultar o sistema, "
-            "comandos de outros programas, etc. Prefira as outras ferramentas quando servirem. "
-            "Roda escondido, sem janela; mostrar=true abre uma janela de terminal com o comando, "
-            "SÓ quando o usuário pedir para ver o comando ou abrir o terminal. Escondido não "
-            "há como responder perguntas: use comandos não interativos (pacman --noconfirm, -y). "
-            "Use sudo quando precisar de administrador; a senha é pedida ao usuário. Comandos que "
-            "mudam algo são mostrados ao usuário, que aprova antes. Um comando por vez, "
-            "curto e claro."
+            "Roda um comando bash no Arch Linux do usuário e devolve a saída. Use para o "
+            "que nenhuma outra ferramenta faz (instalar com pacman/yay, arquivos, ffmpeg,"
+            " consultas). Roda escondido: use comandos não interativos (--noconfirm, -y);"
+            " sudo pede a senha ao usuário. mostrar=true abre a janela do terminal, SÓ se"
+            " ele pedir para ver o comando ou abrir o terminal. Comandos que mudam algo "
+            "ele aprova antes. Um comando por vez."
         ),
         "parametros": {
             "type": "object",

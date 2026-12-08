@@ -140,10 +140,9 @@ ACOES = [
     {
         "nome": "criar_lembrete",
         "descricao": (
-            "Marca um lembrete: na hora aparece um aviso na tela com som, mesmo com "
-            "o Metis fechado. Use em_minutos para 'daqui a X minutos/horas' (horas "
-            "vezes 60) ou data_hora ('AAAA-MM-DD HH:MM', calculada a partir da data "
-            "e hora atuais) para um horário."
+            "Marca um lembrete (aviso na tela com som, mesmo com o Metis fechado). "
+            "em_minutos para 'daqui a X' (horas × 60) ou data_hora 'AAAA-MM-DD HH:MM' a "
+            "partir da data atual."
         ),
         "parametros": {
             "type": "object",

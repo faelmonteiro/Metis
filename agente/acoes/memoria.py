@@ -52,12 +52,10 @@ ACOES = [
     {
         "nome": "lembrar_fato",
         "descricao": (
-            "Guarda na memória de longo prazo um fato duradouro sobre o usuário, para as "
-            "próximas conversas: nome, gostos, rotina, trabalho, projetos, pessoas próximas, "
-            "preferências de como responder. Use quando ele pedir ('lembra que...', 'guarda "
-            "isso') ou contar algo assim sobre si. Escreva em 3ª pessoa, curto e completo "
-            "('Ele se chama Rafa'). Nunca guarde senhas, documentos, cartões ou coisas "
-            "passageiras ('está com fome')."
+            "Guarda na memória de longo prazo um fato duradouro sobre o usuário (nome, "
+            "gostos, rotina, trabalho, pessoas, preferências). Use quando ele pedir "
+            "('lembra que...') ou contar algo assim. Em 3ª pessoa, curto ('Ele se chama "
+            "Rafa'). Nunca guarde senhas, documentos, cartões ou coisas passageiras."
         ),
         "parametros": {
             "type": "object",

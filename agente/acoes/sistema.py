@@ -108,9 +108,8 @@ ACOES = [
     {
         "nome": "consultar_sistema",
         "descricao": (
-            "Lê o estado do computador: memória RAM, uso do processador, espaço em "
-            "disco, bateria, temperatura, processos que mais pesam ou há quanto tempo "
-            "está ligado. 'resumo' junta os principais."
+            "Estado do computador: RAM, CPU, disco, bateria, temperatura, processos "
+            "pesados, tempo ligado. resumo junta os principais."
         ),
         "parametros": {
             "type": "object",

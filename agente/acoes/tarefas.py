@@ -167,10 +167,9 @@ ACOES = [
     {
         "nome": "pesquisar_em_segundo_plano",
         "descricao": (
-            "Pesquisa um assunto na web SEM travar a conversa e salva um relatório "
-            "em Documentos/Metis/Pesquisas; avisa com uma notificação no fim. Use "
-            "quando o usuário pedir para pesquisar, levantar ou comparar algo com "
-            "calma, ou disser 'me avisa quando terminar'."
+            "Pesquisa na web sem travar a conversa, salva um relatório em "
+            "Documentos/Metis/Pesquisas e notifica no fim. Use para pesquisas com calma "
+            "ou 'me avisa quando terminar'."
         ),
         "parametros": {
             "type": "object",

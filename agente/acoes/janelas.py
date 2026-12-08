@@ -206,12 +206,9 @@ ACOES = [
     {
         "nome": "controlar_janela",
         "descricao": (
-            "Mexe nas janelas abertas, achando o app pelo nome (ex.: 'firefox', "
-            "'spotify', 'terminal', 'vs code'). Sem app, usa a última janela que o "
-            "usuário estava usando. Ações: focar (trazer para a frente), fechar "
-            "(pede confirmação na tela), tela_cheia, maximizar, flutuar, centralizar, "
-            "metade_esquerda, metade_direita, mover_para_workspace (com o número), "
-            "listar (diz quais janelas estão abertas)."
+            "Mexe nas janelas abertas, achando o app pelo nome ('firefox', 'vs code'); "
+            "sem app, usa a janela atual. fechar pede confirmação; listar diz quais estão"
+            " abertas."
         ),
         "parametros": {
             "type": "object",

@@ -558,10 +558,10 @@ ACOES = [
     {
         "nome": "abrir_no_navegador",
         "descricao": (
-            "Abre um site ou uma pesquisa no navegador da Metis (uma janela de Firefox só dela, "
-            "que ela controla), para depois ler, preencher e clicar. Use quando ele pedir para "
-            "você mesma fazer algo num site. voltar=true volta uma página. Para só abrir um site "
-            "para ele usar, prefira abrir_endereco."
+            "Abre um site ou pesquisa no Firefox próprio da Metis, para ela ler, "
+            "preencher e clicar. Use quando ele pedir para você fazer algo num site; só "
+            "para abrir um site para ele, use abrir_endereco. voltar=true volta uma "
+            "página."
         ),
         "parametros": {
             "type": "object",

@@ -468,9 +468,9 @@ ACOES = [
     {
         "nome": "mover_arquivo",
         "descricao": (
-            "Move, renomeia ou copia UM arquivo. 'arquivo' pode ser parte do nome (pega o mais "
-            "recente). destino = pasta (downloads, documentos, 'documentos/Contas'...; criada se "
-            "não existir). Só renomear: novo_nome sem destino. Nunca sobrescreve."
+            "Move, renomeia ou copia UM arquivo ('arquivo' pode ser parte do nome; pega o"
+            " mais recente). destino = pasta (criada se não existir). Só renomear: "
+            "novo_nome sem destino. Nunca sobrescreve."
         ),
         "parametros": {
             "type": "object",

@@ -299,9 +299,9 @@ ACOES = [
     {
         "nome": "energia",
         "descricao": (
-            "Energia do computador: bloquear a tela, suspender, desligar, reiniciar, sair da "
-            "sessão (agora ou daqui a N minutos; 'cancelar' desfaz o agendado), e modo de "
-            "energia (economia, equilibrado, desempenho) ou consultar. Use só quando ele pedir."
+            "Bloqueia, suspende, desliga, reinicia ou sai da sessão (agora ou em N "
+            "minutos; cancelar desfaz o agendado); também troca ou consulta o modo de "
+            "energia. Só quando ele pedir."
         ),
         "parametros": {
             "type": "object",

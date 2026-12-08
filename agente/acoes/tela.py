@@ -171,11 +171,9 @@ ACOES = [
     {
         "nome": "olhar_tela",
         "descricao": (
-            "Tira um print e olha o que está na tela do usuário: lê textos, descreve "
-            "páginas e programas, explica erros, resume artigos, vê preços. Use SÓ quando "
-            "o usuário pedir para olhar, ver, ler ou analisar a tela ou o que está aberto "
-            "('o que tem aqui?', 'lê isso', 'que erro é esse?'): o print sai do computador. "
-            "Por padrão olha a janela que ele estava usando; 'tela' pega a tela inteira."
+            "Tira um print e analisa a tela do usuário: lê, descreve, explica erros, "
+            "resume. Use SÓ quando ele pedir para olhar, ver ou ler a tela ('o que tem "
+            "aqui?', 'que erro é esse?'): o print sai do computador."
         ),
         "parametros": {
             "type": "object",
