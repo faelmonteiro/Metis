@@ -215,7 +215,7 @@ class TestUtils(unittest.TestCase):
         from agente.services.tool_executor import executar_tool
         # chamar ler_arquivo com tipo inválido de argumento
         resultado = executar_tool("ler_arquivo", {"caminho_inexistente_invalido_arg": 123})
-        self.assertTrue(resultado.startswith("Erro nos argumentos da ferramenta 'ler_arquivo':"))
+        self.assertTrue(resultado.startswith("Erro nos argumentos de 'ler_arquivo':"), resultado)
 
     def test_base_process_tool_calls_map_invalid_json(self):
         from agente.services.base import process_tool_calls_map

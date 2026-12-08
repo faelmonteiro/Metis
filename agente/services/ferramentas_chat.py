@@ -1,14 +1,10 @@
-"""Ferramentas do chat de texto: as ações da Metis (as mesmas da voz) + as antigas.
+"""Ferramentas do chat de texto: as ações da Metis, as mesmas da voz.
 
-Antes o chat tinha só 7 ferramentas próprias, e tudo que não fosse arquivo
-virava comando de terminal. Agora ele usa o catálogo de `agente.acoes`:
-abrir apps, janelas, som, brilho, lembretes, navegador, mensagens...
+Um catálogo só (`agente.acoes`) para o chat e a voz: abrir apps, janelas,
+som, brilho, lembretes, arquivos, navegador, mensagens, terminal...
 
 - Por pedido vão só as ações que combinam com a última mensagem do usuário
   (`acoes.escolher`), mais as usadas há pouco na conversa, como na voz.
-- Das ferramentas antigas ficam só as que as ações não cobrem (`LEGADO`).
-  `executar_comando` e `lembrar_fato` passam a ser as das ações: terminal
-  escondido e confirmação Sim/Não na tela, iguais aos da voz.
 - O que não tem volta pede confirmação: na janela, o `AIWorker` registra um
   Sim/Não (`acoes.base.nesta_thread`); no terminal, pergunta s/n.
 """
@@ -17,9 +13,6 @@ from typing import Optional
 
 from agente import config
 from agente.utils import logger
-
-# Ferramentas antigas do chat que nenhuma ação substitui.
-LEGADO = ("listar_diretorio", "ler_arquivo", "escrever_arquivo", "editar_arquivo", "gerar_pdf")
 
 # Quantas mensagens para trás procurar ações usadas (a conversa continua).
 JANELA_USADAS = 8
@@ -56,11 +49,9 @@ def _comando_liberado() -> bool:
 
 
 def declaracoes_openai(mensagens: list) -> list[dict]:
-    """`tools` no formato OpenAI para este pedido: antigas + ações escolhidas."""
+    """`tools` no formato OpenAI para este pedido: as ações escolhidas."""
     from agente import acoes
-    from agente.services.tools_defs import OPENAI_TOOLS_DECLARATION
 
-    legado = [t for t in OPENAI_TOOLS_DECLARATION if t["function"]["name"] in LEGADO]
     try:
         novas = acoes.escolher(_ultimo_pedido(mensagens), _usadas(mensagens))
     except Exception:  # noqa: BLE001
@@ -68,7 +59,7 @@ def declaracoes_openai(mensagens: list) -> list[dict]:
         novas = []
     if not _comando_liberado():
         novas = [t for t in novas if t["function"]["name"] != "executar_comando"]
-    return legado + novas
+    return novas
 
 
 def declaracoes_gemini(mensagens: list) -> list[dict]:
@@ -76,15 +67,6 @@ def declaracoes_gemini(mensagens: list) -> list[dict]:
     from agente.services.voice_live import _ferramentas_gemini
 
     return _ferramentas_gemini(declaracoes_openai(mensagens))
-
-
-def eh_acao(nome: str) -> bool:
-    """O nome é de uma ação (e não de uma ferramenta antiga do chat)?"""
-    if nome in LEGADO:
-        return False
-    from agente import acoes
-
-    return nome in acoes.carregar()
 
 
 def confirmar_no_terminal(pergunta: str) -> bool:

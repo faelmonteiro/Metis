@@ -7,7 +7,7 @@ from unittest import mock
 
 from agente import memoria
 from agente.acoes import base
-from agente.services import tool_executor, tools_defs
+from agente.services import tool_executor
 
 
 class TestFerramentaMemoriaDoChat(unittest.TestCase):
@@ -40,15 +40,17 @@ class TestFerramentaMemoriaDoChat(unittest.TestCase):
         self.assertEqual(memoria.carregar(), [])
 
     def test_declarada_para_openai_e_gemini(self):
+        from agente.services import ferramentas_chat
+
+        pedido = [{"role": "user", "content": "lembra que eu gosto de café"}]
         openai = {
             item["function"]["name"]: item["function"]
-            for item in tools_defs.OPENAI_TOOLS_DECLARATION
+            for item in ferramentas_chat.declaracoes_openai(pedido)
         }
         gemini = {
             item["name"]: item
-            for item in tools_defs.GEMINI_TOOLS_DECLARATION[0]["functionDeclarations"]
+            for item in ferramentas_chat.declaracoes_gemini(pedido)[0]["functionDeclarations"]
         }
-        self.assertIn("lembrar_fato", tools_defs.AVAILABLE_TOOLS_CALLABLE)
         self.assertIn("fato", openai["lembrar_fato"]["parameters"]["properties"])
         self.assertIn("fato", gemini["lembrar_fato"]["parameters"]["properties"])
 

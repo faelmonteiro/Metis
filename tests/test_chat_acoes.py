@@ -18,12 +18,18 @@ def _pedido(texto, *antes):
 
 
 class TestDeclaracoes(unittest.TestCase):
-    def test_pedido_de_acao_leva_a_acao_e_as_antigas(self):
+    def test_pedido_de_acao_leva_a_acao(self):
         nomes = _nomes(ferramentas_chat.declaracoes_openai(_pedido("abre o spotify")))
         self.assertIn("abrir_app", nomes)
-        self.assertIn("ler_arquivo", nomes)          # antiga que nenhuma ação cobre
         self.assertIn("executar_comando", nomes)     # sempre vai (grupo terminal)
         self.assertNotIn("ajustar_brilho", nomes)    # não tem nada a ver
+        self.assertNotIn("editar_arquivo", nomes)
+
+    def test_pedido_de_arquivo_leva_as_de_texto(self):
+        for texto in ("veja meu ~/.config/hypr/hyprland.conf", "o que tem na pasta downloads?",
+                      "gera um pdf com essa lista"):
+            nomes = _nomes(ferramentas_chat.declaracoes_openai(_pedido(texto)))
+            self.assertTrue({"ler_arquivo", "listar_diretorio", "editar_arquivo", "gerar_pdf"} <= nomes, texto)
 
     def test_conversa_leva_poucas(self):
         nomes = _nomes(ferramentas_chat.declaracoes_openai(_pedido("me explica o que é recursão")))
@@ -50,7 +56,7 @@ class TestDeclaracoes(unittest.TestCase):
         gemini = ferramentas_chat.declaracoes_gemini(_pedido("como está o clima?"))
         funcoes = {f["name"]: f for f in gemini[0]["functionDeclarations"]}
         self.assertIn("consultar_clima", funcoes)
-        self.assertIn("listar_diretorio", funcoes)
+        self.assertIn("properties", funcoes["consultar_clima"]["parameters"])
 
 
 class TestExecutor(unittest.TestCase):
@@ -60,17 +66,16 @@ class TestExecutor(unittest.TestCase):
         executar.assert_called_once_with("abrir_app", {"nome": "firefox"})
         self.assertEqual(resultado, "ok, aberto")
 
-    def test_executar_comando_e_o_das_acoes(self):
-        self.assertTrue(ferramentas_chat.eh_acao("executar_comando"))
-        self.assertFalse(ferramentas_chat.eh_acao("ler_arquivo"))
+    def test_ferramentas_de_arquivo_sao_acoes(self):
+        catalogo = acoes.carregar()
+        for nome in ("listar_diretorio", "ler_arquivo", "escrever_arquivo", "editar_arquivo",
+                     "gerar_pdf", "executar_comando", "lembrar_fato"):
+            self.assertIn(nome, catalogo)
+        self.assertEqual(catalogo["ler_arquivo"]["_modulo"], "textos")
+        self.assertEqual(catalogo["executar_comando"]["_modulo"], "terminal")
 
-    def test_antiga_continua_funcionando(self):
-        from agente.services import tools_defs
-
-        falsa = mock.Mock(return_value="conteúdo")
-        with mock.patch.dict(tools_defs.AVAILABLE_TOOLS_CALLABLE, {"ler_arquivo": falsa}):
-            self.assertEqual(tool_executor.executar_tool("ler_arquivo", {"caminho": "x"}), "conteúdo")
-        falsa.assert_called_once_with(caminho="x")
+    def test_desconhecida_vira_erro(self):
+        self.assertIn("não encontrada", tool_executor.executar_tool("nao_existe", {}))
 
     def test_sem_tela_pergunta_no_terminal(self):
         visto = {}

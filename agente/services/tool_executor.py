@@ -15,13 +15,6 @@ _tool_listeners = []
 _listeners_lock = threading.Lock()
 
 
-def lembrar_fato_chat(fato: str, categoria: str = "geral") -> str:
-    """Guarda uma lembrança do chat usando as regras da ação de memória."""
-    from agente.acoes.memoria import lembrar_fato
-
-    return lembrar_fato(fato, categoria)
-
-
 def register_tool_listener(callback: Callable[[str, dict], None]):
     """Registra um ouvinte para eventos de execução de ferramentas ('tool_started', 'tool_finished')."""
     with _listeners_lock:
@@ -53,8 +46,6 @@ def executar_tool(name: str, args: dict) -> str:
     Notifica ouvintes registrados sobre início e fim da execução.
     Retorna o resultado da execução como string.
     """
-    from agente.services.tools_defs import AVAILABLE_TOOLS_CALLABLE
-
     if not isinstance(args, dict):
         args = {}
 
@@ -65,13 +56,10 @@ def executar_tool(name: str, args: dict) -> str:
         "start_time": start_t
     })
 
+    from agente import acoes
     from agente.services import ferramentas_chat
 
-    if ferramentas_chat.eh_acao(name):
-        # As ações da Metis (as mesmas da voz) vencem as antigas de mesmo nome:
-        # executar_comando com terminal escondido e Sim/Não, lembrar_fato...
-        func = lambda **a: ferramentas_chat.executar_acao(name, a)  # noqa: E731
-    elif name not in AVAILABLE_TOOLS_CALLABLE:
+    if name not in acoes.carregar():
         logger.warning(f"Ferramenta solicitada não encontrada: {name}")
         err_msg = f"Erro: Ferramenta '{name}' não encontrada no catálogo de ferramentas disponíveis."
         _notify_event("tool_finished", {
@@ -82,8 +70,8 @@ def executar_tool(name: str, args: dict) -> str:
             "success": False
         })
         return err_msg
-    else:
-        func = AVAILABLE_TOOLS_CALLABLE[name]
+    # As ações da Metis, as mesmas da voz (Sim/Não na tela, desfazer...).
+    func = lambda **a: ferramentas_chat.executar_acao(name, a)  # noqa: E731
     try:
         resultado = func(**args)
         res_str = str(resultado)

@@ -19,6 +19,7 @@ Arquivo novo aqui = habilidade nova, sem mexer em mais nada.
 
 import importlib
 import pkgutil
+import re
 
 from agente.acoes.base import ErroDeAcao
 from agente.utils import logger
@@ -98,6 +99,8 @@ PALAVRAS = {
     "video": "video videos youtube assistir toca tocar clipe",
     "programar": "codigo script programa programar conserta consertar python funcao bug "
                  "arquivo cria criar",
+    "textos": "arquivo arquivos pasta pastas diretorio conteudo le= ler= leia lista listar "
+              "edita editar escreve escrever salva salvar cria criar pdf config configuracao",
 }
 _PREFIXOS = {grupo: palavras.split() for grupo, palavras in PALAVRAS.items()}
 
@@ -108,13 +111,21 @@ def _casa(palavra: str, chave: str) -> bool:
     return palavra.startswith(chave)
 
 
+# Palavra com cara de caminho ou de arquivo: "~/.config/hypr", "notas.txt".
+_CAMINHO = re.compile(r"[/~]|\w\.[a-z0-9]{1,5}$")
+
+
 def grupos_do_pedido(texto: str) -> set[str]:
     """Grupos de ações que o pedido parece envolver (pode ser vazio: só conversa)."""
     from agente.acoes.base import normalizar
 
-    palavras = normalizar(texto).replace("-", " ").split()
-    return {g for g, prefixos in _PREFIXOS.items()
-            if any(_casa(p, x) for p in palavras for x in prefixos)}
+    crus = normalizar(texto).split()
+    palavras = " ".join(crus).replace("-", " ").split()
+    grupos = {g for g, prefixos in _PREFIXOS.items()
+              if any(_casa(p, x) for p in palavras for x in prefixos)}
+    if any(_CAMINHO.search(p.strip("'\"`,.;:!?()")) for p in crus):
+        grupos.add("textos")
+    return grupos
 
 
 def escolher(texto: str, usadas: "set[str] | None" = None) -> list[dict]:
