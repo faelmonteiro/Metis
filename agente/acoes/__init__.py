@@ -40,12 +40,13 @@ def carregar(recarregar: bool = False) -> dict[str, dict]:
             logger.exception("Ação '%s' não carregou", info.name)
             continue
         for acao in getattr(modulo, "ACOES", []):
+            acao["_modulo"] = info.name
             _catalogo[acao["nome"]] = acao
     return _catalogo
 
 
-def declaracoes_openai() -> list[dict]:
-    """As ações no formato `tools` da API compatível com OpenAI."""
+def declaracoes_openai(nomes: "set[str] | None" = None) -> list[dict]:
+    """As ações no formato `tools` da API compatível com OpenAI (todas, ou só `nomes`)."""
     return [
         {
             "type": "function",
@@ -56,7 +57,72 @@ def declaracoes_openai() -> list[dict]:
             },
         }
         for nome, acao in carregar().items()
+        if nomes is None or nome in nomes
     ]
+
+
+# -- escolher as ferramentas de cada pedido --------------------------------------
+# Mandar as ~45 ferramentas a cada frase custa ~7.000 tokens, deixa a resposta
+# mais lenta e aumenta a chance do modelo escolher errado. Por pedido vão só os
+# grupos (arquivos de ações) cujas palavras aparecem no que ele disse, mais os
+# grupos usados há pouco (a conversa continua: "agora clica em Entrar") e os
+# que valem sempre. Palavras já sem acento e em minúsculas; com 3+ letras casam
+# pelo começo da palavra ("arquiv" pega "arquivos"); com 1-2, só inteiras
+# ("le" não pode pegar "lembra"); "ver=" também só inteira ("verdade" não).
+SEMPRE = {"desfazer", "memoria", "terminal"}
+PALAVRAS = {
+    "apps": "abr abre abrir app aplicativo programa site link entra entrar",
+    "janelas": "janela janelas fecha fechar minimiz maximiz workspace tela cheia foco "
+               "focar centraliz lado move",
+    "som": "volume som musica mudo desmut pausa pausar play toca tocar proxima anterior "
+           "aumenta abaixa baixa alto",
+    "lembretes": "lembr lembrete alarme timer despert avisa minuto minutos hora horas amanha cancela",
+    "sistema": "ram memoria cpu processador bateria disco espaco temperatura processo "
+               "processos ligado travando lento pesado",
+    "clima": "clima tempo chuva chover chove previsao frio calor temperatura graus sol",
+    "briefing": "resumo dia bom briefing agenda novidades",
+    "rotinas": "rotina rotinas",
+    "tarefas": "pesquisa pesquisar pesquise relatorio tarefa tarefas investig noticia",
+    "tela": "tela olha olhar ve ver= le ler= aparec erro mostrando aberto isso aqui",
+    "maos": "clica clicar clique digita digitar escreve escrever aperta apertar atalho "
+            "rola rolar desce descer sobe subir ctrl enter tab esc botao menu",
+    "ajustes": "brilho wifi wi internet rede bluetooth fone fones desliga desligar reinicia "
+               "reiniciar suspend bloqueia bloquear energia economia desempenho equilibrado "
+               "conecta conectar",
+    "arquivos": "arquivo arquivos pasta pastas pdf documento documentos planilha word excel "
+                "move mover renomeia renomear copia copiar apaga apagar lixeira organiza "
+                "organizar downloads baixei resume resumir cade acha achar procura",
+    "navegador": "site pagina navegador formulario preenche preencher campo login cadastro "
+                 "pesquisa google internet navega voltar abr noticia",
+    "mensagens": "mensagem mensagens manda mandar envia enviar whatsapp zap telegram responde",
+    "video": "video videos youtube assistir toca tocar clipe",
+    "programar": "codigo script programa programar conserta consertar python funcao bug "
+                 "arquivo cria criar",
+}
+_PREFIXOS = {grupo: palavras.split() for grupo, palavras in PALAVRAS.items()}
+
+
+def _casa(palavra: str, chave: str) -> bool:
+    if chave.endswith("=") or len(chave) <= 2:
+        return palavra == chave.rstrip("=")
+    return palavra.startswith(chave)
+
+
+def grupos_do_pedido(texto: str) -> set[str]:
+    """Grupos de ações que o pedido parece envolver (pode ser vazio: só conversa)."""
+    from agente.acoes.base import normalizar
+
+    palavras = normalizar(texto).replace("-", " ").split()
+    return {g for g, prefixos in _PREFIXOS.items()
+            if any(_casa(p, x) for p in palavras for x in prefixos)}
+
+
+def escolher(texto: str, usadas: "set[str] | None" = None) -> list[dict]:
+    """Declarações para este pedido: grupos citados + grupos das ações usadas há pouco + SEMPRE."""
+    catalogo = carregar()
+    grupos = grupos_do_pedido(texto) | SEMPRE
+    grupos |= {catalogo[n]["_modulo"] for n in (usadas or ()) if n in catalogo}
+    return declaracoes_openai({n for n, a in catalogo.items() if a.get("_modulo") in grupos})
 
 
 def descrever(nome: str, args: dict) -> str:

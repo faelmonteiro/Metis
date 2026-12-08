@@ -26,6 +26,7 @@ import base64
 import contextlib
 import io
 import logging
+import collections
 import queue
 import re
 import shutil
@@ -1485,8 +1486,13 @@ class SessaoDeVoz:
         ao_acao: Callable[[str, dict], None] = _nada,
         ao_inicio_fala: Callable[[], None] = _nada,
         aviso_inicial: Optional[Callable[[], str]] = None,
+        escolher_ferramentas: Optional[Callable[[str, set], list]] = None,
     ):
         self.cliente = cliente
+        # (pedido, ações usadas há pouco) -> declarações só do que interessa a
+        # este pedido (ver agente.acoes.escolher). Sem isso, vão todas.
+        self.escolher_ferramentas = escolher_ferramentas
+        self._usadas: "collections.deque[set[str]]" = collections.deque(maxlen=2)
         # O detector percebeu que o usuário começou a falar (VAD, não volume):
         # a voz rápida usa para não se fechar no meio de uma fala baixa.
         self.ao_inicio_fala = ao_inicio_fala
@@ -1730,6 +1736,13 @@ class SessaoDeVoz:
         mensagens = [{"role": "system", "content": prompt}]
         mensagens += EXEMPLOS_VOZ
         mensagens += self.historico[-self.max_historico:]
+        ferramentas = self.ferramentas
+        if agir and self.escolher_ferramentas is not None:
+            try:
+                ferramentas = self.escolher_ferramentas(texto, set().union(*self._usadas)) or ferramentas
+            except Exception:  # noqa: BLE001 - na dúvida, todas
+                logger.exception("Falha ao escolher ferramentas")
+        self._usadas.append(set())
 
         frases: "queue.Queue[Optional[str]]" = queue.Queue()
         faladas: list[str] = []
@@ -1743,7 +1756,7 @@ class SessaoDeVoz:
         try:
             if agir:
                 fluxo = self.cliente.responder_com_acoes(
-                    mensagens, self.ferramentas, self._agir, self._interromper
+                    mensagens, ferramentas, self._agir, self._interromper
                 )
             else:
                 fluxo = self.cliente.responder_stream(mensagens, self._interromper)
@@ -1771,6 +1784,8 @@ class SessaoDeVoz:
     def _agir(self, nome: str, args: dict) -> str:
         """Roda uma ação pedida pelo cérebro (na thread do turno)."""
         self.ao_acao(nome, args)
+        if self._usadas:
+            self._usadas[-1].add(nome)
         resultado = self.executar_acao(nome, args)
         logger.info("Ação de voz %s(%s) -> %s", nome, args, resultado)
         return resultado
@@ -1926,7 +1941,8 @@ def criar_sessao_do_config(
         from agente import acoes as catalogo
         from agente.acoes.base import definir_cerebro
 
-        acoes = {"ferramentas": catalogo.declaracoes_openai(), "executar_acao": catalogo.executar}
+        acoes = {"ferramentas": catalogo.declaracoes_openai(), "executar_acao": catalogo.executar,
+                 "escolher_ferramentas": catalogo.escolher}
         definir_cerebro(cliente.cerebro)  # tarefas em segundo plano pensam com ele
     sessao = SessaoDeVoz(
         cliente,
