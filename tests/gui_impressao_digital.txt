@@ -38,6 +38,14 @@ QCheckBox||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|✨ Borda com B
 QFrame||QWidget:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|||||ThemeCard|
 QVBoxLayout||QFrame:|PyQt6.QtCore.QRect()||True||||||
 QHBoxLayout||QVBoxLayout:|PyQt6.QtCore.QRect()||True||||||
+QLabel||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|🎙️ METIS VOICE (VOZ RÁPIDA)|color: #f0a85d; background: transparent;||||
+QLabel||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|Opacidade da Metis:|color: #cbd5e1; background: transparent;||||
+QLabel||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|100%|color: #67e8f9; background: transparent;||||
+QSlider||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True||||||
+QLabel||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|A janelinha do Super+Shift+V. As legendas continuam legíveis.|color: #94a3b8; background: transparent;||||
+QFrame||QWidget:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|||||ThemeCard|
+QVBoxLayout||QFrame:|PyQt6.QtCore.QRect()||True||||||
+QHBoxLayout||QVBoxLayout:|PyQt6.QtCore.QRect()||True||||||
 QLabel||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|🔤 TIPOGRAFIA & FONTES|color: #f0a85d; background: transparent;||||
 QLabel||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|Tamanho do Texto:|color: #cbd5e1; background: transparent;||||
 QPushButton||QFrame:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|Pequeno||||SecondaryBtn|
@@ -180,7 +188,8 @@ QWidget||QScrollArea:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True||||||
 QFrame|AttachmentChip|QWidget:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True||||||
 QHBoxLayout||QFrame:AttachmentChip|PyQt6.QtCore.QRect()||True||||||
 QLabel||QFrame:AttachmentChip|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|📎 arquivo.py|color: #67e8f9; background: transparent;||||
-QPushButton||QFrame:AttachmentChip|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|✕ Remover||||ActionChip|
+QLabel||QFrame:AttachmentChip|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True||color: #94a3b8; background: transparent;||||
+QPushButton||QFrame:AttachmentChip|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|✕ Remover Todos||||ActionChip|
 QPushButton||QWidget:|PyQt6.QtCore.QRect(0, 0, 38, 480)|False|True|📎||Anexar Arquivo, Imagem ou PDF para Análise (/arquivo)||SecondaryBtn|
 SmartPromptTextEdit|PromptInput|QWidget:|PyQt6.QtCore.QRect(0, 0, 640, 38)|False|True||||Digite sua mensagem ou comando... (Shift+Enter para pular linha)||
 QWidget|qt_scrollarea_viewport|SmartPromptTextEdit:PromptInput|PyQt6.QtCore.QRect(11, 7, 618, 24)|False|True||||||
@@ -198,6 +207,7 @@ QTextFrame||QTextDocument:|||||||||
 QWidget||SmartPromptTextEdit:PromptInput|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True||||||
 QWidget||SmartPromptTextEdit:PromptInput|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True||||||
 QPushButton||QWidget:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|⏹️ Parar||||DangerBtn|
+QPushButton||QWidget:|PyQt6.QtCore.QRect(0, 0, 38, 480)|False|True|🎤||Conversar por voz (clique direito: modelos de voz)||SecondaryBtn|
 QPushButton||QWidget:|PyQt6.QtCore.QRect(0, 0, 640, 480)|False|True|Consultar ↵||||PrimaryBtn|
 QStackedLayout||QStackedWidget:|PyQt6.QtCore.QRect()||True||||||
 QWidget||QStackedWidget:|PyQt6.QtCore.QRect(0, 0, 824, 522)|True|True||||||

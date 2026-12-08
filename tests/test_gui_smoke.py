@@ -259,6 +259,13 @@ METODOS_ESPERADOS = frozenset({
     "_show_quick_voice", "_quick_voice_timeout",
     # acoes no computador pelo modo voz
     "_on_voice_action", "_on_voice_confirm_request", "_on_voice_confirm_answer",
+    "_build_voice_card",
+    "_chat_drag_enter",
+    "_chat_drag_move",
+    "_chat_drop",
+    "_on_voice_speech_started",
+    "_sync_attachment_state",
+    "add_attachments",
 })
 
 
