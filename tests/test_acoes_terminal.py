@@ -149,20 +149,25 @@ class TestAVista(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def test_sem_pedir_para_ver_roda_escondido(self):
+        r = terminal.executar_comando("echo oi")
+        self.assertEqual(self.janelas, [])
+        self.assertIn("oi", r)
+
     def test_roda_na_janela_e_devolve_a_saida_sem_cores(self):
-        r = terminal.executar_comando("printf '\\033[1;31mvermelho\\033[0m ok'")
+        r = terminal.executar_comando(mostrar=True, comando="printf '\\033[1;31mvermelho\\033[0m ok'")
         self.assertEqual(len(self.janelas), 1)
         self.assertIn("vermelho ok", r)
         self.assertNotIn("\x1b", r)
         self.assertNotIn("COMMAND", r)  # moldura do `script`
 
     def test_codigo_de_erro(self):
-        r = terminal.executar_comando("ls /nao-existe-metis")
+        r = terminal.executar_comando(mostrar=True, comando="ls /nao-existe-metis")
         self.assertIn("código 2", r)
 
     def test_sudo_fica_sudo_e_pergunta(self):
         with mock.patch.object(terminal, "_rodar_a_vista", return_value=(0, "")) as rodar:
-            terminal.executar_comando("sudo true")
+            terminal.executar_comando(mostrar=True, comando="sudo true")
         self.assertEqual(rodar.call_args[0][0], "sudo true")
         self.assertIn("administrador", self.perguntas[0])
 
@@ -171,11 +176,11 @@ class TestAVista(unittest.TestCase):
             return subprocess.Popen(["true"])
 
         with mock.patch.object(terminal, "_abrir_janela", fechada):
-            r = terminal.executar_comando("echo oi")
+            r = terminal.executar_comando(mostrar=True, comando="echo oi")
         self.assertIn("fechou a janela", r)
 
     def test_passou_do_tempo(self):
-        r = terminal.executar_comando("sleep 30", tempo_limite=1)
+        r = terminal.executar_comando(mostrar=True, comando="sleep 30", tempo_limite=1)
         self.assertIn("interrompido", r)
 
 

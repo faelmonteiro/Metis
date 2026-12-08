@@ -14,15 +14,16 @@ Três níveis, decididos AQUI (nunca pelo modelo):
 Na dúvida, o comando cai em PERGUNTA. Qualquer coisa que o shell interpretaria
 de um jeito escondido (redirecionar com >, $(...), `...`, eval) também.
 
-À VISTA (padrão com tela): o comando abre numa janela do kitty, aparece
+À VISTA (só quando o usuário PEDE para ver/abrir o terminal, `mostrar=True`,
+e se houver tela): o comando abre numa janela do kitty, aparece
 sendo "digitado" e roda ali, com cores e barra de progresso. A saída é gravada
 (`script`) e volta para a IA do mesmo jeito. Como é um terminal de verdade,
 perguntas no meio ([S/n] do pacman) e a senha do sudo são digitadas pelo
 próprio usuário na janela. A Metis nunca vê o que é digitado ali além da
 saída do comando.
 
-Escondido (sem tela, ex.: rotina agendada, ou METIS_TERMINAL_VISIVEL=0): roda
-sem janela; "sudo X" vira "pkexec X" (janela de senha do polkit) e comandos
+Escondido (o PADRÃO, e sempre sem tela ou com METIS_TERMINAL_VISIVEL=0): roda
+sem janela, para a janela não pular na frente do usuário a cada consulta; "sudo X" vira "pkexec X" (janela de senha do polkit) e comandos
 interativos não funcionam, por isso a descrição pede --noconfirm e afins.
 """
 
@@ -270,7 +271,8 @@ def _rodar_a_vista(comando: str, motivo: str, tempo: int) -> tuple[int, str]:
         return codigo, _ANSI.sub("", saida)
 
 
-def executar_comando(comando: str, motivo: str = "", tempo_limite: int = TEMPO_PADRAO_S) -> str:
+def executar_comando(comando: str, motivo: str = "", tempo_limite: int = TEMPO_PADRAO_S,
+                     mostrar: bool = False) -> str:
     comando = (comando or "").strip()
     if not comando:
         raise ErroDeAcao("nenhum comando foi dado")
@@ -279,7 +281,7 @@ def executar_comando(comando: str, motivo: str = "", tempo_limite: int = TEMPO_P
         return (f"Bloqueado: esse comando poderia {bloqueio}. A Metis nunca roda isso; "
                 "se for mesmo necessário, o usuário deve rodar no terminal.")
 
-    visivel = terminal_visivel()
+    visivel = bool(mostrar) and terminal_visivel()
     # À vista, o sudo pede a senha na própria janela; escondido, vai pro polkit.
     real, admin = (comando, bool(re.search(r"(^|[;&|]\s*)sudo\s", comando))) if visivel \
         else _com_pkexec(comando)
@@ -328,8 +330,9 @@ ACOES = [
             "Use para o que nenhuma outra ferramenta faz: instalar ou atualizar programas "
             "(pacman, yay), arquivos e pastas, converter mídia (ffmpeg), consultar o sistema, "
             "comandos de outros programas, etc. Prefira as outras ferramentas quando servirem. "
-            "O comando aparece numa janela de terminal para o usuário acompanhar. Prefira "
-            "comandos não interativos (pacman --noconfirm, -y). "
+            "Roda escondido, sem janela; mostrar=true abre uma janela de terminal com o comando, "
+            "SÓ quando o usuário pedir para ver o comando ou abrir o terminal. Escondido não "
+            "há como responder perguntas: use comandos não interativos (pacman --noconfirm, -y). "
             "Use sudo quando precisar de administrador; a senha é pedida ao usuário. Comandos que "
             "mudam algo são mostrados ao usuário, que aprova antes. Um comando por vez, "
             "curto e claro."
@@ -340,6 +343,8 @@ ACOES = [
                 "comando": {"type": "string", "description": "O comando bash completo."},
                 "motivo": {"type": "string",
                            "description": "Em poucas palavras, o que o comando faz (mostrado ao usuário)."},
+                "mostrar": {"type": "boolean",
+                            "description": "true só se o usuário pediu para ver o comando/abrir o terminal."},
                 "tempo_limite": {"type": "integer",
                                  "description": "Segundos antes de interromper (padrão 60, máximo 600)."},
             },
