@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 from contextlib import contextmanager
-from agente import config
+from agente import config, regras_perigosas
 from agente.colors import RED, YELLOW, CYAN, BOLD, RESET
 from agente.utils import caminho_leitura_seguro
 
@@ -85,10 +85,23 @@ def pedir_confirmacao_usuario(mensagem: str) -> bool:
         bloquear_teclado()
 
 
+# Vetores de execução indireta / injeção: bloqueados SEMPRE, com ou sem a
+# lista compartilhada (o laço do Metis não tem como mostrar o que rodaria).
+COMANDOS_INJECAO = [
+    r"\$\(|`",
+    r"\b(eval|source)\b",
+    r"\b(?:sh|bash|zsh|python|python3|perl|ruby|php)\s+-[ce]\s+",
+    r"\bbase64\s+-d",
+    r"\b(curl|wget)\s+[^\|;&`]*\|\s*(?:sh|bash|sudo)\b",
+    r"\b(?:printf|echo|cat)\s+[^\|;&`]*\|\s*(?:sh|bash)\b",
+]
+
+# Lista embutida, usada só quando ~/.config/metis/comandos_perigosos.conf não
+# existe. O arquivo é o mesmo que o zsh (Ctrl+G, metis) e o Metis Screen leem.
+# Os padrões são testados contra o comando em minúsculas.
 COMANDOS_BLOQUEADOS = [
-    r"\bsudo\b",
-    r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+[/~*]",
-    r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*r?\s+[/~*]",
+    r"\brm\s+-[a-z]*r[a-z]*f?\s+[/~*]",
+    r"\brm\s+-[a-z]*f[a-z]*r?\s+[/~*]",
     r"\bmkfs\b",
     r"\bfdisk\b",
     r"\bparted\b",
@@ -99,16 +112,30 @@ COMANDOS_BLOQUEADOS = [
     r"\binit\s+[06]\b",
     r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:",
     r">\s*/dev/(sd|nvme|hd)",
-    r"\bchmod\s+-R\s+777\s+/",
-    r"\bchown\s+-R\s+.*?\s+/",
-    # Vetores de execução indireta / injeção (bloqueados para QUALQUER comando)
-    r"\$\(|`",
-    r"\b(eval|source)\b",
-    r"\b(?:sh|bash|zsh|python|python3|perl|ruby|php)\s+-[ce]\s+",
-    r"\bbase64\s+-d",
-    r"\b(curl|wget)\s+[^\|;&`]*\|\s*(?:sh|bash|sudo)\b",
-    r"\b(?:printf|echo|cat)\s+[^\|;&`]*\|\s*(?:sh|bash)\b",
+    r"\bchmod\s+-r\s+777\s+/",
+    r"\bchown\s+-r\s+.*?\s+/",
 ]
+
+COMANDOS_CONFIRMAR = [
+    r"\bsudo\b",
+]
+
+
+def nivel_risco(comando: str) -> tuple[str, str]:
+    """("bloquear" | "confirmar" | "", regra que casou)."""
+    compartilhado = regras_perigosas.nivel(comando)
+    if compartilhado is not None:
+        return compartilhado
+    # Sem o arquivo compartilhado, vale a lista embutida.
+    cmd_lower = comando.lower().strip()
+    for regra in COMANDOS_BLOQUEADOS:
+        if re.search(regra, cmd_lower):
+            return "bloquear", regra
+    for regra in COMANDOS_CONFIRMAR:
+        if re.search(regra, cmd_lower):
+            return "confirmar", regra
+    return "", ""
+
 
 COMANDOS_DIAGNOSTICO = (
     "free", "df", "uptime", "uname", "top -b", "ps", "ip ", "ip a", "ping -c",
@@ -150,9 +177,12 @@ def normalizar_comando(comando) -> str:
 
 def validar_comando_seguro(comando: str) -> tuple[bool, str]:
     cmd_lower = comando.lower().strip()
-    for pattern in COMANDOS_BLOQUEADOS:
+    for pattern in COMANDOS_INJECAO:
         if re.search(pattern, cmd_lower):
             return False, f"Comando bloqueado por segurança (padrão perigoso detectado: {pattern})"
+    nivel, regra = nivel_risco(comando)
+    if nivel == "bloquear":
+        return False, f"Comando bloqueado por segurança (padrão perigoso detectado: {regra})"
     return True, ""
 
 def executar_comando(comando: str, diretorio: str = ".") -> str:
@@ -196,7 +226,11 @@ def executar_comando(comando: str, diretorio: str = ".") -> str:
         and not _OPERADORES_SHELL.search(cmd_lower)
     )
 
-    if auto or eh_diagnostico:
+    # Nível "confirmar" da lista de comandos perigosos: pergunta sempre, nem o
+    # auto-approve nem a lista de diagnóstico dispensam.
+    precisa_confirmar = nivel_risco(comando)[0] == "confirmar"
+
+    if (auto or eh_diagnostico) and not precisa_confirmar:
         if auto:
             print(f"\n{YELLOW}⚡ [Metis Auto-Approve] Executando comando: {BOLD}{comando}{RESET}")
         else:

@@ -14,9 +14,12 @@ class TestSecurity(unittest.TestCase):
         env_p.start()
         self.addCleanup(env_p.stop)
 
-    def test_bloqueia_sudo(self):
+    def test_sudo_nao_e_bloqueado_mas_pede_confirmacao(self):
+        # sudo pede confirmação (mesma regra do zsh e do Metis Screen).
+        from agente.services.tools_defs import nivel_risco
         ok, _ = validar_comando_seguro("sudo ls")
-        self.assertFalse(ok)
+        self.assertTrue(ok)
+        self.assertEqual(nivel_risco("sudo ls")[0], "confirmar")
 
     def test_bloqueia_rm_root(self):
         ok, _ = validar_comando_seguro("rm -rf /")

@@ -36,6 +36,7 @@ import subprocess
 import tempfile
 import time
 
+from agente import regras_perigosas
 from agente.acoes.base import ErroDeAcao, confirmar
 
 # Janela do terminal à vista: some sozinha este tempo depois de terminar.
@@ -157,6 +158,10 @@ def motivo_bloqueio(comando: str) -> str:
     for padrao, motivo in _BLOQUEIOS:
         if re.search(padrao, comando):
             return motivo
+    # Nível "bloquear" da lista compartilhada com o zsh e o Metis Screen.
+    compartilhado = regras_perigosas.nivel(comando)
+    if compartilhado and compartilhado[0] == "bloquear":
+        return "causar um estrago (está na lista de comandos perigosos)"
     return ""
 
 
