@@ -63,6 +63,7 @@ COMPACTAR_EM = 32_000
 MANTER_TOKENS = 16_000
 VOZES_LIVE = ["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]
 MAX_RECONEXOES = 3
+ESPERAS_RECONEXAO = (1.0, 2.0, 4.0, 8.0)   # s entre tentativas de reabrir a sessão
 # Vigia: o Live às vezes não manda o "fim do turno" (comum depois de uma ação).
 # Sem ele o microfone fica mandando silêncio (para ela não ouvir o próprio eco)
 # e ela "trava": você fala e nada acontece. Estes tempos destravam.
@@ -253,8 +254,7 @@ class SessaoLive:
                 reconexoes = 0 if fim_normal else reconexoes + 1
                 if reconexoes > MAX_RECONEXOES:
                     raise RuntimeError("A conexão com o Gemini Live caiu e não voltou.")
-                logger.info("Gemini Live: reconectando (retomar=%s)", bool(self._retomar))
-                self._abrir_conexao()
+                self._reconectar()
         except Exception as e:  # noqa: BLE001 - qualquer falha encerra a sessão com aviso
             if not self._parar.is_set():
                 logger.exception("Falha no Gemini Live")
@@ -283,6 +283,32 @@ class SessaoLive:
             "Diga ao usuário só isto, em uma ou duas frases curtas e naturais, e espere "
             f"ele falar: {texto}"
         )}]}], "turnComplete": True}})
+
+    def _reconectar(self) -> None:
+        """Reabre a sessão depois de uma queda.
+
+        Numa queda sem aviso o servidor às vezes ainda acha que a sessão antiga
+        está ligada e recusa a retomada ("already connected to an existing
+        client"): espera um pouco e tenta de novo. Se nem assim, abre uma
+        sessão nova (perde o começo da conversa, mas a voz não fecha).
+        """
+        ultimo = None
+        for espera in (0.0, *ESPERAS_RECONEXAO):
+            if self._parar.wait(espera):
+                return
+            logger.info("Gemini Live: reconectando (retomar=%s)", bool(self._retomar))
+            try:
+                self._abrir_conexao()
+                return
+            except Exception as e:  # noqa: BLE001 - tenta de novo
+                ultimo = e
+                logger.warning("Gemini Live: reconexão falhou: %s", str(e)[:200])
+        if self._retomar is not None:
+            logger.warning("Gemini Live: sem retomar a sessão; abrindo uma nova")
+            self._retomar = None
+            self._abrir_conexao()
+            return
+        raise ultimo
 
     def _abrir_conexao(self) -> None:
         with self._ws_trava:

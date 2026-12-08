@@ -286,6 +286,39 @@ class TestSessaoLive(unittest.TestCase):
         self.assertEqual(segundo.do_tipo("setup")[0]["sessionResumption"], {"handle": "h-123"})
         self.assertNotIn(("estado", "encerrado"), self.eventos)
 
+    def _recusa_ja_conectada(self):
+        """Como em 08/12: a queda sem aviso deixa a sessão "presa" no servidor por uns segundos."""
+        from websockets.exceptions import ConnectionClosedError
+        from websockets.frames import Close
+
+        presa = WsFalso()
+        presa.recv = mock.Mock(side_effect=ConnectionClosedError(
+            Close(1008, "BidiGenerateContent session is already connected to an existing client"), None))
+        return presa
+
+    def test_queda_sem_aviso_espera_a_sessao_soltar_e_retoma(self):
+        livre = WsFalso()
+        self.conexoes += [self._recusa_ja_conectada(), self._recusa_ja_conectada(), livre]
+        with mock.patch.object(voice_live, "ESPERAS_RECONEXAO", (0.01, 0.01, 0.01)):
+            self._sessao()
+            self.ws.servidor(sessionResumptionUpdate={"resumable": True, "newHandle": "h-9"})
+            self.ws.close()                                   # caiu sem goAway
+            self.assertTrue(_esperar(lambda: livre.do_tipo("setup"), 3))
+        self.assertEqual(livre.do_tipo("setup")[0]["sessionResumption"], {"handle": "h-9"})
+        self.assertNotIn(("estado", "encerrado"), self.eventos)
+        self.assertFalse([e for e in self.eventos if e[0] == "erro"])
+
+    def test_retomada_que_nunca_solta_abre_sessao_nova(self):
+        nova = WsFalso()
+        self.conexoes += [self._recusa_ja_conectada() for _ in range(4)] + [nova]
+        with mock.patch.object(voice_live, "ESPERAS_RECONEXAO", (0.01, 0.01, 0.01)):
+            self._sessao()
+            self.ws.servidor(sessionResumptionUpdate={"resumable": True, "newHandle": "h-9"})
+            self.ws.close()
+            self.assertTrue(_esperar(lambda: nova.do_tipo("setup"), 3))
+        self.assertEqual(nova.do_tipo("setup")[0]["sessionResumption"], {})   # sem o handle velho
+        self.assertNotIn(("estado", "encerrado"), self.eventos)
+
     def test_recusa_no_setup_vira_erro(self):
         self.ws.entrada = queue.Queue()
         self.ws.entrada.put(json.dumps({"error": "modelo não existe"}))
