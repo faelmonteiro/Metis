@@ -132,3 +132,33 @@ logging.basicConfig(
     level=getattr(logging, LOG_LEVEL, logging.WARNING),
     format="[%(levelname)s] %(message)s",
 )
+
+
+def ligar_log_em_arquivo() -> "Path | None":
+    """Grava em ~/.local/state/metis/metis.log (rodízio de 3 x 1 MB) o que o Metis registra.
+
+    Sem isso os avisos só iam para o terminal (ou para o nada, aberto pelo
+    atalho). Vão para o arquivo também os registros INFO do próprio Metis
+    (reconexões e ações da voz), que ajudam a entender um travamento; o
+    terminal continua só com avisos. Chamado só pela GUI (não nos testes).
+    """
+    from logging.handlers import RotatingFileHandler
+
+    pasta = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "metis"
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        arquivo = pasta / "metis.log"
+        manipulador = RotatingFileHandler(arquivo, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    except OSError:
+        return None
+    manipulador.setLevel(logging.INFO)
+    manipulador.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+    raiz = logging.getLogger()
+    for h in raiz.handlers:   # o terminal continua só com o nível de antes
+        if h.level == logging.NOTSET:
+            h.setLevel(raiz.level)
+    metis = logging.getLogger("agente")
+    if not any(isinstance(h, RotatingFileHandler) for h in metis.handlers):
+        metis.addHandler(manipulador)
+    metis.setLevel(min(logging.INFO, raiz.level))
+    return arquivo

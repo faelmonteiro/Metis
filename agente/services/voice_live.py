@@ -55,8 +55,22 @@ URL_LIVE = (
     "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 )
 VOZ_LIVE_PADRAO = "Kore"
+
+# O Live cobra todo o contexto da sessão a cada turno, e o áudio acumula rápido
+# (~25 tokens por segundo). Ao passar de COMPACTAR_EM tokens, o servidor joga fora
+# as falas mais antigas até sobrar MANTER_TOKENS; instruções e ferramentas ficam.
+COMPACTAR_EM = 32_000
+MANTER_TOKENS = 16_000
 VOZES_LIVE = ["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]
 MAX_RECONEXOES = 3
+# Vigia: o Live às vezes não manda o "fim do turno" (comum depois de uma ação).
+# Sem ele o microfone fica mandando silêncio (para ela não ouvir o próprio eco)
+# e ela "trava": você fala e nada acontece. Estes tempos destravam.
+ESPERA_FIM_FALA_S = 6.0     # o som dela acabou e o fim do turno não veio: volta a ouvir
+ESPERA_RESPOSTA_S = 15.0    # mandou o resultado de uma ação e o servidor ficou calado
+LIMITE_ACAO_S = 90.0        # uma ação travada não prende a conversa (a confirmação leva até 30 s)
+CUTUCADA = ("[Aviso automático do sistema; não é fala do usuário.] O resultado da ação já "
+            "chegou. Responda agora ao usuário, em uma ou duas frases curtas.")
 # Depois de ela falar, o microfone continua surdo um instante (o eco da sala).
 SURDO_DEPOIS_S = 0.35
 
@@ -148,6 +162,11 @@ class SessaoLive:
         self._ouvido = ""        # transcrição da fala do usuário (turno atual)
         self._dito = ""          # transcrição da fala dela (turno atual)
         self._separador = SeparadorDeFrases()
+        self._ultimo_conteudo = time.monotonic()   # última fala/ação vinda do servidor
+        self._resposta_enviada_em: Optional[float] = None   # resultado de ação esperando a fala dela
+        self._cutucou = False
+        self._acoes_rodando = 0
+        self._acoes_trava = threading.Lock()
         # () -> str: o que dizer ao abrir (bateria, lembrete...; ver agente.avisos).
         self.aviso_inicial = aviso_inicial
 
@@ -301,7 +320,10 @@ class SessaoLive:
             "inputAudioTranscription": {},
             "outputAudioTranscription": {},
             "sessionResumption": {"handle": self._retomar} if self._retomar else {},
-            "contextWindowCompression": {"slidingWindow": {}},
+            "contextWindowCompression": {
+                "triggerTokens": COMPACTAR_EM,
+                "slidingWindow": {"targetTokens": MANTER_TOKENS},
+            },
         }
         ferramentas = _ferramentas_gemini(self.ferramentas)
         if ferramentas:
@@ -318,8 +340,10 @@ class SessaoLive:
             try:
                 bruto = ws.recv(timeout=0.5)
             except TimeoutError:
+                self._vigiar()
                 continue
             except ConnectionClosed:
+                logger.warning("Gemini Live: conexão fechada pelo servidor (goAway=%s)", aviso_de_fim)
                 return aviso_de_fim
             try:
                 msg = json.loads(bruto)
@@ -327,6 +351,12 @@ class SessaoLive:
                 continue
             if "goAway" in msg:
                 aviso_de_fim = True
+            if "toolCall" in msg or "serverContent" in msg:
+                self._ultimo_conteudo = time.monotonic()
+            sc = msg.get("serverContent") or {}
+            if sc.get("modelTurn") or sc.get("turnComplete") or sc.get("interrupted"):
+                self._resposta_enviada_em = None   # ela respondeu ao resultado da ação
+                self._cutucou = False
             atualizacao = msg.get("sessionResumptionUpdate") or {}
             if atualizacao.get("resumable") and atualizacao.get("newHandle"):
                 self._retomar = atualizacao["newHandle"]
@@ -334,7 +364,42 @@ class SessaoLive:
                 self._pedido_de_ferramentas(msg["toolCall"].get("functionCalls") or [])
             if "serverContent" in msg:
                 self._conteudo(msg["serverContent"])
+            self._vigiar()
         return True
+
+    def _vigiar(self) -> None:
+        """Destrava a conversa quando o servidor some no meio de um turno (ver ESPERA_*)."""
+        agora = time.monotonic()
+        with self._acoes_trava:
+            rodando = self._acoes_rodando > 0
+        if rodando or self._parar.is_set():
+            return
+        if self._resposta_enviada_em is not None:
+            if agora - max(self._resposta_enviada_em, self._ultimo_conteudo) < ESPERA_RESPOSTA_S:
+                return
+            if not self._cutucou:
+                logger.warning("Gemini Live: calado %.0f s depois do resultado da ação; pedindo a resposta",
+                               ESPERA_RESPOSTA_S)
+                self._cutucou = True
+                self._resposta_enviada_em = agora
+                self._enviar({"clientContent": {"turns": [{"role": "user", "parts": [{"text": CUTUCADA}]}],
+                                                "turnComplete": True}})
+                return
+            logger.warning("Gemini Live: não respondeu depois da ação; voltando a ouvir")
+            self._resposta_enviada_em = None
+            self._cutucou = False
+            self._destravar()
+            return
+        if (self._falando.is_set() and self._sons.empty() and self.reprodutor.restante() <= 0
+                and agora - self._ultimo_conteudo > ESPERA_FIM_FALA_S):
+            logger.warning("Gemini Live: o fim do turno não chegou em %.0f s; voltando a ouvir", ESPERA_FIM_FALA_S)
+            self._destravar()
+
+    def _destravar(self) -> None:
+        if self._falando.is_set():
+            self._fechar_turno_dela(interrompido=False)   # abre o microfone de novo
+        else:
+            self._mudar_estado("ouvindo")
 
     def _conteudo(self, sc: dict) -> None:
         ouvido = (sc.get("inputTranscription") or {}).get("text")
@@ -459,20 +524,70 @@ class SessaoLive:
     def _pedido_de_ferramentas(self, chamadas: list[dict]) -> None:
         self._entregar_fala_do_usuario()
         self._mudar_estado("pensando")
+        with self._acoes_trava:
+            self._acoes_rodando += 1
         # Em outra thread: a confirmação na tela pode levar até 30 s, e a
         # recepção não pode parar (o servidor manda pings e outras mensagens).
         t = threading.Thread(target=self._rodar_ferramentas, args=(chamadas,), name="metis-live-acao", daemon=True)
         t.start()
 
     def _rodar_ferramentas(self, chamadas: list[dict]) -> None:
+        try:
+            self._rodar_ferramentas_de_fato(chamadas)
+        finally:
+            with self._acoes_trava:
+                self._acoes_rodando -= 1
+
+    def _executar_com_limite(self, nome: str, args: dict, mostrar) -> str:
+        """Roda a ação numa thread própria; se passar de LIMITE_ACAO_S, a conversa segue sem ela."""
+        from agente.acoes.base import com_olhos
+
+        saida: list[str] = []
+
+        def trabalho():
+            with com_olhos(mostrar):   # os "olhos" valem só na thread que roda a ação
+                saida.append(self.executar_acao(nome, args))
+
+        t = threading.Thread(target=trabalho, name=f"metis-live-{nome}", daemon=True)
+        inicio = time.monotonic()
+        t.start()
+        t.join(LIMITE_ACAO_S)
+        if t.is_alive():
+            logger.warning("Ação Live %s passou de %.0f s; seguindo sem esperar", nome, LIMITE_ACAO_S)
+            return (f"Erro: a ação '{nome}' demorou mais de {LIMITE_ACAO_S:.0f} s e foi deixada "
+                    "de lado. Avise o usuário.")
+        if time.monotonic() - inicio > 10:
+            logger.warning("Ação Live %s demorou %.1f s", nome, time.monotonic() - inicio)
+        return saida[0] if saida else "Erro: a ação não devolveu nada."
+
+    def _rodar_ferramentas_de_fato(self, chamadas: list[dict]) -> None:
         respostas = []
         for c in chamadas:
             nome, args = c.get("name", ""), c.get("args") or {}
             self.ao_acao(nome, args)
-            resultado = self.executar_acao(nome, args) if self.executar_acao else "Erro: ações desligadas."
+            # Imagens que a ação mostrar (o print de olhar_tela) vão DENTRO da
+            # resposta da ferramenta. Testado com o gemini-3.8-live: mandadas
+            # antes, como quadro de vídeo ou turno de conversa, ele responde
+            # sem olhar ("estou analisando...").
+            imagens: list[dict] = []
+
+            def mostrar(dados: bytes, tipo: str = "image/jpeg") -> None:
+                imagens.append({"inlineData": {
+                    "mimeType": tipo, "data": base64.b64encode(dados).decode("ascii"),
+                }})
+
+            if self.executar_acao:
+                resultado = self._executar_com_limite(nome, args, mostrar)
+            else:
+                resultado = "Erro: ações desligadas."
             logger.info("Ação Live %s(%s) -> %s", nome, args, resultado)
-            respostas.append({"id": c.get("id"), "name": nome, "response": {"result": resultado}})
+            resposta = {"id": c.get("id"), "name": nome, "response": {"result": resultado}}
+            if imagens:
+                resposta["parts"] = imagens
+            respostas.append(resposta)
         if not self._parar.is_set():
+            self._resposta_enviada_em = time.monotonic()
+            self._cutucou = False
             self._enviar({"toolResponse": {"functionResponses": respostas}})
 
     # -- utilidades ------------------------------------------------------------------
