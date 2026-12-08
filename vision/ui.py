@@ -55,6 +55,7 @@ from . import config
 from . import model_manager
 from .capture import capture_screen
 from .ai_engine import VisionAIEngine, _imagem_suportada
+from .ocr import OCRIndisponivel, extrair_texto, ocr_disponivel
 from .folder_analyzer import (
     format_folder_context, format_file_context, detect_and_attach_local_files,
     get_active_window_cwd, detect_save_target_path
@@ -423,9 +424,14 @@ class ChatWorker(QThread):
         image_bytes: Optional[bytes] = None,
         text_context: Optional[str] = None,
         provider: Optional[str] = None,
-        model: Optional[str] = None
+        model: Optional[str] = None,
+        parent=None,
     ):
-        super().__init__()
+        # O parent é a janela: com ele o Qt é dono do QThread. Sem parent, ao
+        # trocar `self.worker` no meio de um streaming (outra ação rápida), o
+        # Python coletava o worker antigo ainda rodando e o Qt abortava com
+        # "QThread: Destroyed while thread is still running".
+        super().__init__(parent)
         # Cópia: o worker lia `chat_history` enquanto a thread principal seguia
         # anexando mensagens (e podia limpá-la via reset/load), o que corrompia
         # os turnos em streaming.
@@ -461,6 +467,33 @@ class ChatWorker(QThread):
                 self.error_occurred.emit(str(e))
 
 
+# Reserva quando o OCR local sai fraco. Não repete o pedido original: a IA veria a
+# leitura ruim no histórico como "resposta" e tenderia a só copiá-la.
+PROMPT_EXTRAIR_COM_IA = (
+    "A leitura local (OCR) acima saiu com erros. Extraia novamente, com máxima "
+    "fidelidade, todo o texto ou código importante da imagem, sem comentários adicionais."
+)
+
+
+class OcrWorker(QThread):
+    """Roda o tesseract fora da thread da interface (leva alguns segundos)."""
+    concluido = pyqtSignal(object)  # ResultadoOCR
+    falhou = pyqtSignal(str)
+
+    def __init__(self, image_bytes: bytes, parent=None):
+        super().__init__(parent)
+        self.image_bytes = image_bytes
+
+    def run(self):
+        try:
+            self.concluido.emit(extrair_texto(self.image_bytes))
+        except OCRIndisponivel as e:
+            self.falhou.emit(str(e))
+        except Exception as e:  # nunca deixar a janela presa em "Lendo..."
+            logger.debug("OCR local falhou", exc_info=True)
+            self.falhou.emit(str(e))
+
+
 class ScreenAIOverlay(QWidget):
     def __init__(self, capture_mode: str = "fullscreen", target_path: Optional[str] = None):
         super().__init__()
@@ -483,6 +516,7 @@ class ScreenAIOverlay(QWidget):
         self.current_stream_chunk = ""
         
         self.worker: Optional[ChatWorker] = None
+        self.ocr_worker: Optional[OcrWorker] = None
         self.drag_position = QPoint()
         self.active_window_cwd: Optional[Path] = get_active_window_cwd()
         self.pending_save_path: Optional[Path] = None
@@ -1387,9 +1421,17 @@ class ScreenAIOverlay(QWidget):
             return
 
         prompt = config.QUICK_ACTIONS.get(action_key, config.QUICK_ACTIONS["resumo"])
-        
+
+        # O OCR não tem como ser interrompido no meio: outra ação agora misturaria
+        # as duas respostas no mesmo turno.
+        if getattr(self, "ocr_worker", None) is not None and self.ocr_worker.isRunning():
+            return
+
         # Evita cliques duplos rápidos acidentais na mesma ação se já estiver em processamento
         if self.worker and self.worker.isRunning() and self.chat_history and self.chat_history[-1].get("content") == prompt:
+            return
+
+        if action_key == "extrair" and self.extrair_texto_local():
             return
 
         self.search_input.setText(prompt)
@@ -1806,7 +1848,31 @@ class ScreenAIOverlay(QWidget):
             self.worker.wait(300)
 
         self.pending_save_path = detect_save_target_path(prompt, extra_cwd=self.active_window_cwd)
+        self._abrir_turno(
+            prompt,
+            aguardando="*⏳ Consultando o modelo de IA e processando...*",
+            status="🧠 Pensando... (Ctrl+C para parar)",
+        )
+
+        self.worker = ChatWorker(
+            messages=self.chat_history,
+            image_bytes=self.captured_image,
+            text_context=self.text_context,
+            provider=self.current_provider,
+            model=self.current_model,
+            parent=self,
+        )
+        self.worker.chunk_received.connect(self.on_chunk_received)
+        self.worker.finished_stream.connect(self.on_analysis_finished)
+        self.worker.error_occurred.connect(self.on_analysis_error)
+        self.worker.start()
+
+    def _abrir_turno(self, prompt: str, aguardando: str, status: str):
+        """Registra a pergunta e deixa a janela no estado "respondendo"."""
         self.chat_history.append({"role": "user", "content": prompt})
+        # Restaurado se o turno falhar: o erro tira a pergunta do histórico, e o
+        # cabeçalho "Você: ..." não pode ficar órfão na tela.
+        self._markdown_antes_do_turno = self.rendered_markdown_history
 
         if len(self.chat_history) > 1:
             self.rendered_markdown_history += f"\n\n---\n\n### 🧑 **Você:**\n{prompt}\n\n### 🤖 **Metis:**\n"
@@ -1816,7 +1882,7 @@ class ScreenAIOverlay(QWidget):
         self.current_stream_chunk = ""
         self.preview_container.hide()
         self.response_browser.show()
-        self.response_browser.setMarkdown(self.rendered_markdown_history + "*⏳ Consultando o modelo de IA e processando...*")
+        self.response_browser.setMarkdown(self.rendered_markdown_history + aguardando)
         self.copy_btn.hide()
         self.copy_cmd_btn.hide()
         self.save_btn.hide()
@@ -1824,20 +1890,95 @@ class ScreenAIOverlay(QWidget):
 
         self.animate_to_bottom_right()
 
-        self.status_label.setText("🧠 Pensando... (Ctrl+C para parar)")
+        self.status_label.setText(status)
         self.search_input.setEnabled(False)
 
-        self.worker = ChatWorker(
-            messages=self.chat_history,
-            image_bytes=self.captured_image,
-            text_context=self.text_context,
-            provider=self.current_provider,
-            model=self.current_model
+    # ------------------------------------------------------------ OCR local
+
+    def extrair_texto_local(self) -> bool:
+        """Extrai o texto com o tesseract, sem IA. False = não se aplica, usar a IA.
+
+        Não se aplica a arquivo/pasta carregado (já é texto) nem quando o
+        tesseract não está instalado.
+        """
+        if self.text_context or not ocr_disponivel():
+            return False
+        if not self.captured_image:
+            self.take_initial_screenshot()
+            if not self.captured_image:
+                return True  # a captura falhou e já mostrou o motivo
+
+        if self.worker and self.worker.isRunning():
+            self.worker.stop()
+            self.worker.wait(300)
+
+        self.pending_save_path = None
+        self._abrir_turno(
+            config.QUICK_ACTIONS["extrair"],
+            aguardando="*⏳ Lendo o texto da imagem aqui no PC (OCR, sem IA)...*",
+            status="📜 Lendo o texto (OCR local)...",
         )
-        self.worker.chunk_received.connect(self.on_chunk_received)
-        self.worker.finished_stream.connect(self.on_analysis_finished)
-        self.worker.error_occurred.connect(self.on_analysis_error)
-        self.worker.start()
+        self.ocr_worker = OcrWorker(self.captured_image, parent=self)
+        self.ocr_worker.concluido.connect(self.on_ocr_concluido)
+        self.ocr_worker.falhou.connect(self.on_ocr_falhou)
+        self.ocr_worker.start()
+        return True
+
+    def _oferecer_ia_para_extrair(self):
+        self.search_input.setText(PROMPT_EXTRAIR_COM_IA)
+        self.search_input.selectAll()
+
+    def on_ocr_concluido(self, res):
+        self.current_stream_chunk = ""
+        self.search_input.setEnabled(True)
+        self.search_input.setFocus()
+
+        if not res.palavras:
+            if self.chat_history and self.chat_history[-1].get("role") == "user":
+                self.chat_history.pop()
+            self.rendered_markdown_history = self._markdown_antes_do_turno
+            self.response_browser.setMarkdown(
+                self.rendered_markdown_history
+                + "> 🔍 O OCR local não achou texto nesta imagem.\n\n"
+                "*Pressione **Enter** para pedir à IA.*"
+            )
+            self._oferecer_ia_para_extrair()
+            self.status_label.setText("🔍 Nenhum texto encontrado. Enter manda para a IA.")
+            return
+
+        self.chat_history.append({"role": "assistant", "content": res.texto})
+        # Cerca maior que qualquer sequência de crases do próprio texto, para o
+        # Markdown não fechar o bloco no meio.
+        cerca = "```"
+        while cerca in res.texto:
+            cerca += "`"
+        self.rendered_markdown_history += f"{cerca}text\n{res.texto}\n{cerca}\n"
+        if res.confiavel:
+            rodape = f"\n*📜 Lido aqui no PC (OCR, sem IA) · confiança {res.confianca:.0f}%*"
+            self.search_input.clear()
+            self.search_input.setPlaceholderText("💬 Pergunte algo a mais sobre esta tela (ou Enter para enviar)...")
+            self.status_label.setText(f"✓ Texto extraído no PC ({res.palavras} palavras, confiança {res.confianca:.0f}%)")
+        else:
+            rodape = (
+                f"\n> ⚠️ Leitura fraca (confiança {res.confianca:.0f}%). "
+                "Pressione **Enter** para pedir à IA uma leitura melhor."
+            )
+            self._oferecer_ia_para_extrair()
+            self.status_label.setText(f"⚠️ OCR com confiança {res.confianca:.0f}%. Enter manda para a IA.")
+        # O rodapé vai só para a tela: o histórico (e o "Copiar") fica com o texto puro.
+        self.rendered_markdown_history += rodape
+        self._flush_markdown_render()
+        self.copy_btn.show()
+        self.save_btn.show()
+
+    def on_ocr_falhou(self, motivo: str):
+        """Tesseract quebrou: segue direto para a IA, avisando o porquê."""
+        if self.chat_history and self.chat_history[-1].get("role") == "user":
+            self.chat_history.pop()
+        self.rendered_markdown_history = self._markdown_antes_do_turno
+        self.search_input.setEnabled(True)
+        self.execute_analysis(config.QUICK_ACTIONS["extrair"])
+        self.status_label.setText(f"⚠️ OCR local falhou ({motivo}). Usando a IA...")
 
     def on_chunk_received(self, chunk: str):
         self.current_stream_chunk += chunk
@@ -1894,6 +2035,9 @@ class ScreenAIOverlay(QWidget):
         # Recupera e remove a pergunta com falha do histórico para manter a integridade dos turnos
         if self.chat_history and self.chat_history[-1].get("role") == "user":
             self.last_failed_prompt = self.chat_history.pop()["content"]
+            self.rendered_markdown_history = getattr(self, "_markdown_antes_do_turno", self.rendered_markdown_history)
+        # Nada de salvar em arquivo o que não chegou a ser resposta.
+        self.pending_save_path = None
 
         self.status_label.setText("⚠️ Falha/Timeout. Escolha outro modelo em 'Mais Ações' (Alt+M).")
         self.response_browser.append(f"\n\n> ⚠️ **Falha/Timeout:** {error_msg}\n\n*Dica: Clique em **⋯ Mais Ações** para alternar de modelo e tentar novamente.*")
@@ -1995,7 +2139,7 @@ class ScreenAIOverlay(QWidget):
 * **`Alt + R`** ➔ **⚡ Resumo:** Resumo visual estruturado da tela.
 * **`Alt + E`** ➔ **🦉 Explicar Erro:** Diagnostica mensagens de erro e propõe correções.
 * **`Alt + T`** ➔ **🏛️ Traduzir:** Traduz textos ou código da tela para o Português.
-* **`Alt + O`** ➔ **📜 Extrair OCR:** Extrai texto e código da imagem com alta fidelidade.
+* **`Alt + O`** ➔ **📜 Extrair OCR:** Lê o texto da imagem aqui no PC (tesseract, sem IA). Se a leitura sair fraca, **Enter** pede à IA.
 * **`Alt + C`** ➔ **⛶ Recortar Área:** Seleciona um retângulo na tela com o mouse.
 * **`Alt + M`** ➔ **⋯ Mais Ações:** Abre as configurações e gerenciador de modelos.
 
@@ -2159,7 +2303,15 @@ def run_app(capture_mode: str = "fullscreen", target_path: Optional[str] = None)
     window.show()
     window.activateWindow()
     window.raise_()
-    return app.exec()
+    code = app.exec()
+    # Um worker preso na leitura HTTP (até 120s) não para com stop(): destruir
+    # o QThread rodando na finalização do Python aborta o processo. A janela já
+    # fechou e não há nada a salvar, então sai direto.
+    if any(w.isRunning() for w in window.findChildren(QThread)):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":
