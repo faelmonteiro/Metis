@@ -117,6 +117,7 @@ class AiMixin:
         ("tool_started", "_on_tool_started"),
         ("tool_finished", "_on_tool_finished"),
         ("steps_exhausted", "_on_steps_exhausted"),
+        ("confirm_requested", "_on_confirm_requested"),
         ("finished_response", "_on_finished"),
         ("error_occurred", "_on_error"),
     )
@@ -657,6 +658,31 @@ class AiMixin:
         except Exception as e:
             logger.error(f"Erro em on_steps_exhausted: {e}")
             worker.responder_continuacao(None)
+
+    def _on_confirm_requested(self, pergunta):
+        """Ação sem volta pedida no chat: Sim/Não antes de acontecer.
+
+        Mesmo padrão do `_on_steps_exhausted`: o diálogo é modal nesta thread e
+        o worker espera; qualquer falha responde Não, para ele não ficar preso.
+        """
+        worker = getattr(self, "active_worker", None)
+        if worker is None:
+            return
+        try:
+            caixa = QMessageBox(self)
+            caixa.setIcon(QMessageBox.Icon.Question)
+            caixa.setWindowTitle("Metis — confirmar ação")
+            caixa.setText(str(pergunta))
+            caixa.setStandardButtons(
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            caixa.setDefaultButton(QMessageBox.StandardButton.No)
+            caixa.button(QMessageBox.StandardButton.Yes).setText("Sim")
+            caixa.button(QMessageBox.StandardButton.No).setText("Não")
+            sim = caixa.exec() == QMessageBox.StandardButton.Yes
+            worker.answer_confirmation(sim)
+        except Exception as e:
+            logger.error(f"Erro em on_confirm_requested: {e}")
+            worker.answer_confirmation(False)
 
     def _on_finished(self, final_resp):
         try:

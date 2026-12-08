@@ -186,6 +186,7 @@ METODOS_ESPERADOS = frozenset({
     "_on_finished",
     "_on_search_started",
     "_on_steps_exhausted",
+    "_on_confirm_requested",
     "_on_tool_finished",
     "_on_tool_started",
     "_parar_timers_de_render",

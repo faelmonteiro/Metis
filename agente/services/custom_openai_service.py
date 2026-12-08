@@ -77,7 +77,7 @@ class CustomOpenAIService(BaseService):
             headers["X-Title"] = "metis"
 
         from agente.services.base import format_openai_messages
-        from agente.services.tools_defs import OPENAI_TOOLS_DECLARATION
+        from agente.services.ferramentas_chat import declaracoes_openai
 
         formatted_messages = format_openai_messages(mensagens)
 
@@ -92,8 +92,9 @@ class CustomOpenAIService(BaseService):
         # Adiciona ferramentas caso habilitadas (NVIDIA NIM não suporta tool calling nesse formato)
         try:
             is_nvidia = "nvidia" in self.base_url.lower() or "nvidia" in str(self.server_info.get("id", "")).lower()
-            if OPENAI_TOOLS_DECLARATION and not is_nvidia:
-                payload["tools"] = OPENAI_TOOLS_DECLARATION
+            ferramentas = [] if is_nvidia else declaracoes_openai(mensagens)
+            if ferramentas:
+                payload["tools"] = ferramentas
                 payload["tool_choice"] = "auto"
         except Exception as _silent_e:
             logger.debug("Exceção silenciosa tratada: %s", _silent_e, exc_info=True)

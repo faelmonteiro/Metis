@@ -65,7 +65,13 @@ def executar_tool(name: str, args: dict) -> str:
         "start_time": start_t
     })
 
-    if name not in AVAILABLE_TOOLS_CALLABLE:
+    from agente.services import ferramentas_chat
+
+    if ferramentas_chat.eh_acao(name):
+        # As ações da Metis (as mesmas da voz) vencem as antigas de mesmo nome:
+        # executar_comando com terminal escondido e Sim/Não, lembrar_fato...
+        func = lambda **a: ferramentas_chat.executar_acao(name, a)  # noqa: E731
+    elif name not in AVAILABLE_TOOLS_CALLABLE:
         logger.warning(f"Ferramenta solicitada não encontrada: {name}")
         err_msg = f"Erro: Ferramenta '{name}' não encontrada no catálogo de ferramentas disponíveis."
         _notify_event("tool_finished", {
@@ -76,8 +82,8 @@ def executar_tool(name: str, args: dict) -> str:
             "success": False
         })
         return err_msg
-
-    func = AVAILABLE_TOOLS_CALLABLE[name]
+    else:
+        func = AVAILABLE_TOOLS_CALLABLE[name]
     try:
         resultado = func(**args)
         res_str = str(resultado)

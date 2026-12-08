@@ -26,7 +26,7 @@ def _build_request(mensagens: list, stream: bool = False, model: str = None) -> 
     }
 
     from agente.services.base import format_openai_messages
-    from agente.services.tools_defs import OPENAI_TOOLS_DECLARATION
+    from agente.services.ferramentas_chat import declaracoes_openai
 
     formatted_messages = format_openai_messages(mensagens)
 
@@ -36,7 +36,7 @@ def _build_request(mensagens: list, stream: bool = False, model: str = None) -> 
         "stream": stream,
         "max_tokens": getattr(config, "MAX_OUTPUT_TOKENS", 4096),
         "temperature": getattr(config, "GROQ_TEMPERATURE", getattr(config, "DEFAULT_TEMPERATURE", 0.7)),
-        "tools": OPENAI_TOOLS_DECLARATION,
+        "tools": declaracoes_openai(mensagens),
         "tool_choice": "auto"
     }
 

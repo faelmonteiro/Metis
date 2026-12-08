@@ -29,7 +29,7 @@ _APP = None
 # Workflow silenciosamente quebrado.
 SINAIS = (
     "chunk_received", "search_started", "tool_started",
-    "tool_finished", "steps_exhausted", "finished_response", "error_occurred",
+    "tool_finished", "steps_exhausted", "confirm_requested", "finished_response", "error_occurred",
 )
 
 # As chaves que o produtor (enfileirar) escreve e que `_process_next_in_queue`

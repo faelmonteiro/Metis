@@ -24,7 +24,7 @@ def _build_request(mensagens: list) -> tuple:
 
     import mimetypes
 
-    from agente.services.tools_defs import GEMINI_TOOLS_DECLARATION
+    from agente.services.ferramentas_chat import declaracoes_gemini
 
     for m in mensagens:
         role_raw = m.get("role", "")
@@ -79,7 +79,7 @@ def _build_request(mensagens: list) -> tuple:
 
     payload = {
         "contents": contents,
-        "tools": GEMINI_TOOLS_DECLARATION,
+        "tools": declaracoes_gemini(mensagens),
         "generationConfig": {
             "maxOutputTokens": getattr(config, "MAX_OUTPUT_TOKENS", 4096),
             "temperature": getattr(config, "GEMINI_TEMPERATURE", getattr(config, "OLLAMA_TEMPERATURE", 0.7))

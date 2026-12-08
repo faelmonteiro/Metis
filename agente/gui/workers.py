@@ -66,6 +66,12 @@ class AIWorker(QThread):
     # A GUI responde com `responder_continuacao`; sem isso, esta thread fica
     # parada esperando.
     steps_exhausted = pyqtSignal(int, int)
+    # Ação sem volta (fechar janela, desligar, comando que muda algo): a GUI
+    # mostra Sim/Não e responde com `answer_confirmation`.
+    confirm_requested = pyqtSignal(str)
+
+    # Sem resposta em tanto tempo, a ação não acontece.
+    ESPERA_CONFIRMACAO_S = 120.0
 
     def __init__(
         self,
@@ -92,6 +98,8 @@ class AIWorker(QThread):
         self._armado_para_continuacao = False
         self._respondeu_continuacao = False
         self._passos_continuacao = None
+        self._resposta_confirmacao = threading.Event()
+        self._confirmado = False
 
     def cancel(self):
         self._is_cancelled = True
@@ -104,6 +112,28 @@ class AIWorker(QThread):
         # ficaria parada no semaforo ate o teto de 15 minutos, e o `Parar` da
         # janela nao faria nada.
         self.responder_continuacao(None)
+        self.answer_confirmation(False)
+
+    def _confirmar(self, pergunta: str) -> bool:
+        """Chamado da thread do worker (dentro da ação): pergunta e espera."""
+        if self._is_cancelled:
+            return False
+        self._resposta_confirmacao.clear()
+        self._confirmado = False
+        self.confirm_requested.emit(pergunta)
+        if not self._resposta_confirmacao.wait(self.ESPERA_CONFIRMACAO_S):
+            return False
+        return self._confirmado and not self._is_cancelled
+
+    def answer_confirmation(self, sim: bool):
+        """Resposta da tela (Sim/Não). Parar conta como Não."""
+        self._confirmado = bool(sim)
+        self._resposta_confirmacao.set()
+
+    def _cerebro(self):
+        """Cliente no provedor do chat, para ações que pensam (só se uma precisar)."""
+        from agente.services.ferramentas_chat import cerebro_do_servico
+        return cerebro_do_servico(self.service)
 
     def responder_continuacao(self, passos: Optional[int]):
         """Destrava o worker parado em `steps_exhausted`.
@@ -140,7 +170,11 @@ class AIWorker(QThread):
         # `False` no fim deixaria o atributo de thread definido, e definido tem
         # prioridade sobre o fallback global do `/automode` — que nunca mais
         # voltaria nesta thread.
-        with tools_defs.auto_approve_temporario(True):
+        # As ações (as mesmas da voz) perguntam Sim/Não na tela em vez disso, e
+        # pensam com o mesmo provedor do chat — só nesta thread, sem mexer na voz.
+        from agente.acoes.base import nesta_thread
+        with tools_defs.auto_approve_temporario(True), \
+                nesta_thread(confirmador=self._confirmar, cerebro=self._cerebro):
             self._executar_pipeline(on_tool_event, unregister_tool_listener)
 
     def _executar_pipeline(self, on_tool_event, unregister_tool_listener):

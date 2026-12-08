@@ -13,8 +13,13 @@ CONFIRMAÇÃO
     escrito pela própria IA, então não provaria que alguém concordou. A GUI
     registra um confirmador (`definir_confirmador`) que mostra Sim/Não na tela
     e espera a resposta; sem confirmador, a resposta é sempre "não".
+
+    O chat de texto usa as mesmas ações. Ele roda numa thread própria e
+    registra o confirmador e o cérebro só dela (`nesta_thread`), para não
+    tomar o lugar dos da voz quando as duas estão abertas.
 """
 
+import contextlib
 import json
 import shutil
 import subprocess
@@ -64,8 +69,32 @@ def definir_confirmador(func: Optional[Callable[[str], bool]]) -> None:
     _confirmador = func
 
 
+_local = threading.local()
+
+
+@contextlib.contextmanager
+def nesta_thread(confirmador=None, cerebro=None):
+    """Confirmador e cérebro só da thread atual (o chat), enquanto durar o `with`.
+
+    `cerebro` pode ser o cliente ou uma função sem argumentos que o cria: aí
+    ele só é montado se alguma ação precisar pensar.
+    """
+    antes = dict(vars(_local))
+    _local.confirmador = confirmador
+    _local.cerebro = cerebro
+    try:
+        yield
+    finally:
+        vars(_local).clear()
+        vars(_local).update(antes)
+
+
+def tem_confirmador() -> bool:
+    return getattr(_local, "confirmador", None) is not None or _confirmador is not None
+
+
 def confirmar(pergunta: str) -> bool:
-    func = _confirmador
+    func = getattr(_local, "confirmador", None) or _confirmador
     if func is None:
         return False
     try:
@@ -87,7 +116,15 @@ def definir_cerebro(cliente) -> None:
 
 
 def cerebro():
-    return _cerebro
+    proprio = getattr(_local, "cerebro", None)
+    if proprio is not None and not hasattr(proprio, "responder_stream"):
+        try:
+            proprio = proprio()  # a função que cria, chamada só na 1ª vez
+        except Exception:  # noqa: BLE001
+            logger.exception("Não consegui montar o cérebro do chat")
+            proprio = None
+        _local.cerebro = proprio
+    return proprio if proprio is not None else _cerebro
 
 
 # -- sistema -----------------------------------------------------------------
