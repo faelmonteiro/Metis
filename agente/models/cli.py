@@ -262,6 +262,7 @@ def main():
             get_provider_active_model,
             get_custom_servers,
             get_server_models,
+            load_config,
         )
 
         icons = {
@@ -318,15 +319,21 @@ def main():
             print(f"{display}|{srv_id}|{model}")
             idx += 1
 
-        # Provedores builtin que NÃO estão em custom_servers e NÃO estão em removed_servers
+        # Builtins exibidos apenas se presentes no config do Metis e não removidos.
+        config = load_config()
+        removed_servers = {
+            str(s).strip().lower().removeprefix("custom:")
+            for s in config.get("removed_servers", [])
+        }
+        builtin_models = config.get("builtin_models") or {}
         builtin_providers = [
-            ("Groq", "groq"),
-            ("NVIDIA", "nvidia"),
-            ("Gemini", "gemini"),
+            (name, name.strip().lower())
+            for name, models in builtin_models.items()
+            if models and name.strip().lower() not in ("ollama", "g4f")
         ]
         for name, key in builtin_providers:
             key_lower = key.strip().lower()
-            if key_lower in seen:
+            if key_lower in seen or key_lower in removed_servers:
                 continue
             seen.add(key_lower)
 
@@ -360,7 +367,6 @@ def main():
     # sync (sincronização real com o terminal ZSH e arquivos canônicos)
     def cmd_sync(args):
         """Sincroniza estado do Metis com o terminal ZSH e arquivos canônicos."""
-        from agente.models import CONFIG_FILE
 
         config = load_config()
         prefs = config.get("preferences", {})
@@ -414,16 +420,11 @@ def main():
                 save_env_var(env_key, b_model)
                 env_synced.append(f"{env_key}={b_model}")
 
-        # 4. Sincroniza cópia local /home/reator/Metis/config_models.json se existir
-        metis_repo_config = metis_root / "config_models.json"
-        if metis_repo_config.exists() and CONFIG_FILE.exists():
-            try:
-                content = CONFIG_FILE.read_text(encoding="utf-8")
-                metis_repo_config.write_text(content, encoding="utf-8")
-            except Exception as _silent_e:
-                logger.debug("Exceção silenciosa tratada: %s", _silent_e, exc_info=True)
+        # Os modelos ficam só em ~/.config/metis/config_models.json, que o
+        # Metis, a Vision, o terminal e o Metis Screen leem; não há cópia
+        # no repositório para manter igual.
 
-        # 5. Exibe resumo amigável ao usuário
+        # 4. Exibe resumo amigável ao usuário
         prov_display = clean_provider.upper() if clean_provider in ("nvidia", "g4f") else clean_provider.title()
         print(f"\033[1;32m✓ Provedor Ativo:\033[0m {prov_display} \033[90m({active_model})\033[0m")
         print("\033[1;33m✓ Modelos Sincronizados no .env:\033[0m")

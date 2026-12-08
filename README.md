@@ -61,7 +61,8 @@ O Metis não é apenas um chatbot; ele é um **agente capaz de agir**:
 
 ### ⌨️ 4. Copiloto de Terminal & Integração ZSH
 Para quem vive no terminal, o Metis se integra profundamente com o seu shell:
-* **`Ctrl + G` (Menu Interativo FZF):** Descreva o que precisa em português e a IA gera o comando exato pronto para rodar, ou entre no modo didático para aprender conceitos com salvamento de notas (`/nota`).
+* **`Ctrl + G` (Menu Interativo FZF):** Escolha o provedor e o modelo de IA usados no terminal (Ollama, G4F ou APIs) e sincronize com o Metis.
+* **`aith <tópico>`:** Modo didático: explica um comando ou conceito passo a passo.
 * **`Ctrl + Shift + E` (Explain Screen):** Captura o buffer de saída do terminal no Kitty e explica o erro ocorrido imediatamente.
 * **`Alt + H` / `iah`:** Histórico pesquisável com todas as suas interações anteriores.
 * **`Ctrl + X Ctrl + P`:** Autocomplete inteligente inline que completa o comando que você começou a digitar.
@@ -87,7 +88,7 @@ Escolha o número (1-2) para preencher, ou Enter para cancelar:
 | :--- | :--- | :--- |
 | **`Super + R`** | Sistema (Global) | Abre a **Interface Gráfica Flutuante do Metis** |
 | **`Super + Z`** | Sistema (Global) | Abre o **Metis Vision** (Captura e Análise de Tela) |
-| **`Ctrl + G`** | Terminal ZSH | Menu interativo FZF: Executar comando, Me ensinar, Trocar modelo |
+| **`Ctrl + G`** | Terminal ZSH | Menu interativo FZF: trocar provedor e modelo de IA |
 | **`Ctrl + Shift + E`** | Terminal Kitty | Captura a saída do terminal e abre o **Explain Screen** |
 | **`Alt + H`** ou **`iah`** | Terminal ZSH | Histórico pesquisável de perguntas de IA |
 | **`Ctrl + X Ctrl + P`** | Terminal ZSH | Autocomplete inline inteligente com IA |
