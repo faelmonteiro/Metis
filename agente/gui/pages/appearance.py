@@ -141,7 +141,26 @@ class AppearanceMixin:
         right_box.addWidget(btn_reset)
 
         right_box.addStretch()
-        return right_box
+
+        # Em janela baixa os cards nao cabem: rola em vez de espremer (antes a
+        # Tipografia ficava com os botoes achatados e a fonte cortada).
+        container = QWidget()
+        container.setObjectName("AppearanceRightContainer")
+        container.setStyleSheet("#AppearanceRightContainer { background: transparent; }")
+        right_box.setContentsMargins(0, 0, 4, 0)
+        container.setLayout(right_box)
+        self.appearance_right_scroll = QScrollArea()
+        self.appearance_right_scroll.setWidgetResizable(True)
+        self.appearance_right_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.appearance_right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.appearance_right_scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        self.appearance_right_scroll.viewport().setAutoFillBackground(False)
+        self.appearance_right_scroll.setWidget(container)
+
+        coluna = QVBoxLayout()
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.addWidget(self.appearance_right_scroll)
+        return coluna
 
     def _build_opacity_card(self):
         """Efeitos de janela: opacidade, slider e borda com brilho."""
