@@ -26,15 +26,18 @@ import base64
 import contextlib
 import io
 import logging
-import collections
+import os
 import queue
 import re
+import select
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import unicodedata
 import wave
+import collections
 from collections import deque
 from typing import Callable, Iterator, Optional
 
@@ -1044,6 +1047,126 @@ def modelo_serve_para(papel: str, modelo: dict) -> bool:
 SERVIDOR_HANDY = "handy"
 PASTA_MODELOS_HANDY = "~/.cache/huggingface/hub"
 
+# Piper: voz neural local, leve (CPU) e rápida. Só faz o papel da Voz.
+SERVIDOR_PIPER = "piper"
+PASTAS_VOZES_PIPER = ("~/.local/share/piper-voices", "/usr/share/piper-voices")
+ESPERA_PIPER_S = 30.0
+
+
+def programa_piper() -> Optional[str]:
+    return shutil.which("piper-tts") or shutil.which("piper")
+
+
+def listar_vozes_piper(pastas=PASTAS_VOZES_PIPER) -> dict[str, str]:
+    """{nome: caminho do .onnx} das vozes do Piper (cada uma precisa do .onnx.json ao lado)."""
+    import glob
+
+    vozes: dict[str, str] = {}
+    for pasta in pastas:
+        raiz = os.path.expanduser(pasta)
+        for caminho in sorted(glob.glob(os.path.join(raiz, "**", "*.onnx"), recursive=True)):
+            if os.path.exists(caminho + ".json"):
+                vozes.setdefault(os.path.basename(caminho)[: -len(".onnx")], caminho)
+    return vozes
+
+
+def _reamostrar(pcm: bytes, de: int, para: int) -> bytes:
+    """PCM s16le mono de `de` Hz para `para` Hz (interpolação linear)."""
+    if de == para or not pcm:
+        return pcm
+    a = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+    n = max(1, int(len(a) * para / de))
+    novo = np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a)
+    return np.clip(novo, -32768, 32767).astype("<i2").tobytes()
+
+
+class ClienteVozPiper:
+    """A Voz pelo Piper, local: cada frase fica pronta em ~0,2-0,5 s neste PC.
+
+    O processo do Piper fica aberto durante a conversa (carregar a voz leva
+    ~1,5 s): uma frase por linha no stdin; com `--output_dir` ele grava um WAV
+    e devolve o caminho numa linha do stdout, o que marca o fim de cada frase.
+    """
+
+    def __init__(self, caminho: str, programa: Optional[str] = None):
+        self.caminho = caminho
+        self.voz = os.path.basename(caminho)[: -len(".onnx")]
+        self.programa = programa or programa_piper()
+        self._proc: Optional[subprocess.Popen] = None
+        self._pasta: Optional[str] = None
+        self._trava = threading.Lock()
+
+    def _abrir(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        if not self.programa:
+            raise RuntimeError("O Piper não está instalado (pacote piper-tts).")
+        if not os.path.exists(self.caminho):
+            raise RuntimeError(f"A voz do Piper '{self.voz}' não existe mais. Escolha outra em 🎤 → modelos de voz.")
+        self._pasta = self._pasta or tempfile.mkdtemp(prefix="metis-piper-")
+        self._proc = subprocess.Popen(
+            [self.programa, "--model", self.caminho, "--output_dir", self._pasta],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, bufsize=1,
+        )
+
+    def aquecer(self) -> None:
+        with self._trava:
+            self._abrir()
+
+    def fechar(self) -> None:
+        with self._trava:
+            if self._proc is not None:
+                self._proc.terminate()
+                try:
+                    self._proc.wait(3)
+                except subprocess.TimeoutExpired:
+                    self._proc.kill()
+                self._proc = None
+            if self._pasta:
+                shutil.rmtree(self._pasta, ignore_errors=True)
+                self._pasta = None
+
+    def transcrever(self, wav: bytes) -> str:
+        raise RuntimeError("O Piper só fala: use-o na Voz, não no Ouvido.")
+
+    def responder_stream(self, mensagens, cancelado=None):
+        raise RuntimeError("O Piper só fala: use-o na Voz, não no Cérebro.")
+
+    def _gerar_wav(self, frase: str) -> str:
+        with self._trava:
+            self._abrir()
+            try:
+                self._proc.stdin.write(frase + "\n")
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                self._proc = None   # morreu: abre de novo na próxima
+                raise RuntimeError("O Piper fechou sozinho; tente de novo.") from None
+            pronto, _, _ = select.select([self._proc.stdout], [], [], ESPERA_PIPER_S)
+            linha = self._proc.stdout.readline().strip() if pronto else ""
+        if not linha:
+            self.fechar()
+            raise RuntimeError("O Piper não respondeu a tempo.")
+        return linha
+
+    def sintetizar_stream(self, texto: str, cancelado: Optional[threading.Event] = None) -> Iterator[bytes]:
+        frase = " ".join((texto or "").split())
+        if not frase:
+            return
+        caminho = self._gerar_wav(frase)
+        try:
+            with wave.open(caminho, "rb") as w:
+                taxa, pcm = w.getframerate(), w.readframes(w.getnframes())
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(caminho)
+        pcm = _reamostrar(pcm, taxa, TAXA_TTS)
+        passo = TAXA_TTS * 2 // 5  # 0,2 s por pedaço: dá para interromper no meio
+        for i in range(0, len(pcm), passo):
+            if cancelado is not None and cancelado.is_set():
+                return
+            yield pcm[i:i + passo]
+
 # O Parakeet escreve o nome da assistente de ouvido ("Metes, me diz...").
 _NOME_METIS = re.compile(r"\b(?:met[eiy]s|m[eé]dis|metris|m[eé]tis)\b", re.IGNORECASE)
 
@@ -1244,9 +1367,25 @@ def montar_cliente(
         p = papeis[papel]
         servidor, modelo = p["servidor"], p["modelo"]
         chave = (servidor.lower(), modelo)
+        # Papel errado antes do cache: papéis com o mesmo (servidor, modelo)
+        # dividem o cliente, e a checagem lá embaixo seria pulada.
+        if servidor.lower() == SERVIDOR_PIPER and papel != "voz":
+            raise RuntimeError(f"O Piper só fala: use-o na Voz, não no {papel}.")
+        if servidor.lower() == SERVIDOR_HANDY and papel != "ouvido":
+            raise RuntimeError(f"Os modelos do Handy só transcrevem: use-os no Ouvido, não no {papel}.")
         if chave in clientes:
             return clientes[chave]
-        if servidor.lower() == SERVIDOR_HANDY:
+        if servidor.lower() == SERVIDOR_PIPER:
+            if papel != "voz":
+                raise RuntimeError(f"O Piper só fala: use-o na Voz, não no {papel}.")
+            caminho = listar_vozes_piper().get(modelo)
+            if not caminho:
+                raise RuntimeError(
+                    f"A voz do Piper '{modelo}' não foi encontrada em {', '.join(PASTAS_VOZES_PIPER)}. "
+                    "Escolha outra em ⚙️ → Trocar modelos de voz."
+                )
+            c = ClienteVozPiper(caminho)
+        elif servidor.lower() == SERVIDOR_HANDY:
             if papel != "ouvido":
                 raise RuntimeError(
                     f"Os modelos do Handy só transcrevem: use-os no Ouvido, não no {papel}."
@@ -1603,6 +1742,12 @@ class SessaoDeVoz:
             self.ao_erro(str(e))
         finally:
             self.parar()
+            # Fecha conexões e processos dos clientes (o Piper fica aberto
+            # durante a conversa; depois dela, nada pode sobrar rodando).
+            with contextlib.suppress(Exception):
+                fechar = getattr(self.cliente, "fechar", None)
+                if callable(fechar):
+                    fechar()
             self.ao_estado("encerrado")
 
     # -- microfone -----------------------------------------------------------

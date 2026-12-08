@@ -40,6 +40,7 @@ from agente.services.voice_service import (
     PAPEIS_VOZ,
     SERVIDOR_HANDY,
     SERVIDOR_OLLAMA,
+    SERVIDOR_PIPER,
     VOZ_OPENAI_PADRAO,
     modelo_serve_para,
 )
@@ -59,7 +60,7 @@ PAPEIS_ENVIAM = {
 }
 # Sugestoes do padrao OpenAI; o campo e editavel para servidores com outras vozes.
 # Rodam no computador: nada sai dele (sem aviso de privacidade).
-SERVIDORES_LOCAIS = (SERVIDOR_OLLAMA, SERVIDOR_HANDY)
+SERVIDORES_LOCAIS = (SERVIDOR_OLLAMA, SERVIDOR_HANDY, SERVIDOR_PIPER)
 
 # Medido no i5-12450H (GPU integrada), frase de 2,9 s: Parakeet ~0,4 s,
 # Whisper large-v3-turbo 10-24 s.
@@ -68,6 +69,8 @@ DICAS_HANDY = {"parakeet": "⚡ rápido", "whisper": "🐢 lento neste PC"}
 
 def rotulo_modelo(servidor: str, nome: str) -> str:
     """Texto do item da lista (o valor salvo continua sendo `nome`)."""
+    if servidor == SERVIDOR_PIPER:
+        return f"{nome}  ·  ⚡ rápido"
     if servidor == SERVIDOR_HANDY:
         for prefixo, dica in DICAS_HANDY.items():
             if nome.lower().startswith(prefixo):
@@ -118,7 +121,7 @@ class DialogoModelosDeVoz(QDialog):
     """
 
     def __init__(self, papeis: dict, servidores: list, modelos_ollama: dict, parent=None,
-                 buscar_modelos=None, modelos_handy: dict = None):
+                 buscar_modelos=None, modelos_handy: dict = None, vozes_piper: dict = None):
         super().__init__(parent)
         self.setWindowTitle("Metis • Modelos de voz")
         _constrain_dialog_to_parent(self, 600, 600, parent)
@@ -128,6 +131,8 @@ class DialogoModelosDeVoz(QDialog):
         self._modelos_ollama = dict(modelos_ollama)
         # {nome: caminho} dos modelos do Handy; vazio = opcao nem aparece
         self._modelos_handy = dict(modelos_handy or {})
+        # {nome: caminho .onnx} das vozes do Piper; vazio = opcao nem aparece
+        self._vozes_piper = dict(vozes_piper or {})
         self._buscar_modelos = buscar_modelos
         self._cache_servidor: dict = {}
         self.cmb_servidor: dict = {}
@@ -184,6 +189,8 @@ class DialogoModelosDeVoz(QDialog):
             cmb_s.addItem("Ollama (local)", SERVIDOR_OLLAMA)
             if papel == "ouvido" and self._modelos_handy:
                 cmb_s.addItem("Handy (local)", SERVIDOR_HANDY)  # so transcreve
+            if papel == "voz" and self._vozes_piper:
+                cmb_s.addItem("Piper (local, rápido)", SERVIDOR_PIPER)  # so fala
             for sid, info in self._servidores.items():
                 cmb_s.addItem(info.get("nome") or sid, sid)
             cmb_s.setToolTip("Servidor")
@@ -387,6 +394,8 @@ class DialogoModelosDeVoz(QDialog):
         """Modelos que servem no papel. Ollama: filtra pela capacidade."""
         if servidor == SERVIDOR_HANDY:
             return sorted(self._modelos_handy) if papel == "ouvido" else []
+        if servidor == SERVIDOR_PIPER:
+            return sorted(self._vozes_piper) if papel == "voz" else []
         if servidor == SERVIDOR_OLLAMA:
             precisa = PAPEIS_INFO[papel][2]
             nomes = [
@@ -485,7 +494,7 @@ class DialogoModelosDeVoz(QDialog):
                 "servidor": servidor,
                 "modelo": self.modelo(papel),
             }
-        if resultado["voz"]["servidor"] != SERVIDOR_OLLAMA:
+        if resultado["voz"]["servidor"] not in SERVIDORES_LOCAIS:
             resultado["voz"]["voz"] = self.cmb_nome_voz.currentText().strip() or VOZ_OPENAI_PADRAO
         if self._id_gemini:
             resultado["live"] = {
@@ -508,8 +517,8 @@ class DialogoModelosDeVoz(QDialog):
         for papel in PAPEIS_VOZ:
             p = papeis[papel]
             modelo = p["modelo"]
-            if not modelo:
-                continue
+            if not modelo or p["servidor"] in (SERVIDOR_HANDY, SERVIDOR_PIPER):
+                continue  # listas locais: so oferecem o que serve
             if p["servidor"] == SERVIDOR_OLLAMA:
                 caps = self._modelos_ollama.get(modelo)
                 precisa = PAPEIS_INFO[papel][2]
@@ -551,7 +560,7 @@ class DialogoModelosDeVoz(QDialog):
         if not hasattr(self, "chk_live"):
             return
         self.lbl_avisos.setText("\n".join(self.avisos()))
-        fora_voz = self.cmb_servidor["voz"].currentData() != SERVIDOR_OLLAMA
+        fora_voz = self.cmb_servidor["voz"].currentData() not in SERVIDORES_LOCAIS
         if self.cmb_nome_voz.isHidden() == fora_voz:
             self.lbl_nome_voz.setVisible(fora_voz)
             self.cmb_nome_voz.setVisible(fora_voz)

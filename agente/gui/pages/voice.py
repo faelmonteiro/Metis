@@ -51,12 +51,15 @@ from agente.providers_manager import (
 from agente.services.voice_service import (
     SERVIDOR_HANDY,
     SERVIDOR_OLLAMA,
+    SERVIDOR_PIPER,
     completar_papeis,
     handy_disponivel,
     listar_modelos_de_audio,
     listar_modelos_handy,
     listar_modelos_ollama,
     listar_modelos_servidor,
+    listar_vozes_piper,
+    programa_piper,
 )
 from agente.utils import logger
 
@@ -125,6 +128,7 @@ class VoiceMixin:
             listar_modelos_ollama(config.OLLAMA_HOST), self,
             buscar_modelos=listar_modelos_servidor,
             modelos_handy=listar_modelos_handy() if handy_disponivel() else {},
+            vozes_piper=listar_vozes_piper() if programa_piper() else {},
         )
         if not dlg.exec():
             return None
@@ -174,6 +178,8 @@ class VoiceMixin:
             return "Ollama"
         if servidor == SERVIDOR_HANDY:
             return "Handy"
+        if servidor == SERVIDOR_PIPER:
+            return "Piper"
         info = obter_servidor_customizado(servidor) or {}
         return info.get("nome") or servidor
 
