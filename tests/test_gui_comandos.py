@@ -59,7 +59,9 @@ class TestComandosSlash(unittest.TestCase):
         for nome in HANDLERS:
             setattr(self.win, nome, mock.Mock(side_effect=self._registra(nome)))
         # /limpar passa pelo gerenciador, e nao por um handler da tabela
-        hist = mock.Mock(sessao="atual")
+        # historico=[]: o timer de telemetria da janela faz len() dele; um Mock
+        # puro levantava TypeError e o PyQt6 abortava o processo inteiro.
+        hist = mock.Mock(sessao="atual", historico=[])
         hist.limpar.side_effect = self._registra("history_limpar")
         self.win.history_manager = hist
         # HistoryManager escreveria arquivo de sessao de verdade
@@ -71,6 +73,10 @@ class TestComandosSlash(unittest.TestCase):
         self.addCleanup(self.patcher.stop)
 
     def tearDown(self):
+        # Fora de um laço de eventos, deleteLater nunca roda: sem parar o
+        # timer, a janela "morta" segue atualizando a telemetria nos testes
+        # seguintes (e derrubava a suíte quando caía num processEvents).
+        self.win.telemetry_timer.stop()
         self.win.close()
         self.win.deleteLater()
 
