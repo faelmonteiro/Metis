@@ -84,7 +84,8 @@ PALAVRAS = {
     "briefing": "resumo dia bom briefing agenda novidades",
     "rotinas": "rotina rotinas",
     "tarefas": "pesquisa pesquisar pesquise relatorio tarefa tarefas investig noticia",
-    "tela": "tela olha olhar ve ver= le ler= aparec erro mostrando aberto isso aqui",
+    "tela": "tela olha olhar ve ver= le ler= aparec erro mostrando aberto isso aqui "
+            "area parte pedaco recorte trecho seleciona",
     "maos": "clica clicar clique digita digitar escreve escrever aperta apertar atalho "
             "rola rolar desce descer sobe subir ctrl enter tab esc botao menu",
     "ajustes": "brilho wifi wi internet rede bluetooth fone fones desliga desligar reinicia "
@@ -101,6 +102,19 @@ PALAVRAS = {
                  "arquivo cria criar",
     "textos": "arquivo arquivos pasta pastas diretorio conteudo le= ler= leia lista listar "
               "edita editar escreve escrever salva salvar cria criar pdf config configuracao",
+    "habilidades": "habilidade habilidades aprende aprenda aprendeu ensina ensinar ensinei "
+                   "passo passos jeito",
+    "apontar": "onde mostra mostrar aponta apontar marca marcar indica destaca cade fica",
+    "quadro": "fluxograma fluxogramas desenha desenhar desenho diagrama diagramas esquema "
+              "fluxo quadro rabisca mapa mental tabela compara comparar comparacao grafico "
+              "graficos barras linha tempo historia cronologia evolucao resume resumir estuda estudar "
+              "explica explicar explique",
+    "desenho_tela": "explica explicar ensina ensinar mostra mostrar desenha desenhar circula "
+                    "marca marcar aponta apontar seta tela limpa limpar apaga",
+    "explicar": "explica explicar explique explicacao entender entendo entendi significa funciona "
+                "sublinha destaca conceito",
+    "guiar": "tutorial guia guiar ensina ensinar ensine clico clicar faco passo passos",
+    "passos": "depois entao seguida primeiro segundo terceiro passos etapas lista ultimo final",
 }
 _PREFIXOS = {grupo: palavras.split() for grupo, palavras in PALAVRAS.items()}
 
@@ -125,6 +139,10 @@ def grupos_do_pedido(texto: str) -> set[str]:
               if any(_casa(p, x) for p in palavras for x in prefixos)}
     if any(_CAMINHO.search(p.strip("'\"`,.;:!?()")) for p in crus):
         grupos.add("textos")
+    from agente.habilidades import casa_pedido
+
+    if "habilidades" not in grupos and casa_pedido(texto):
+        grupos.add("habilidades")  # cita uma habilidade aprendida pelo nome
     return grupos
 
 

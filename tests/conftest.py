@@ -105,6 +105,26 @@ def _restaura_estado_modular():
 
 
 @pytest.fixture(autouse=True)
+def _sem_palco_nem_bolinha_reais(monkeypatch, tmp_path):
+    """A explicação e a bolinha da voz falam com o Hyprland e com $XDG_RUNTIME_DIR:
+    nos testes, uma pasta própria e nenhuma janela de verdade é achada ou movida."""
+    from agente.acoes import _orbe, explicar
+
+    pasta = tmp_path / "runtime"
+    pasta.mkdir()
+    monkeypatch.setattr(explicar, "_pasta", lambda: pasta)
+    monkeypatch.setattr(_orbe, "_arquivo", lambda: pasta / "metis-orbe.json")
+    monkeypatch.setattr(_orbe, "achar", lambda: None)
+    from agente.gui import cliques
+
+    # o passo a passo nunca lê o mouse/touchpad de verdade nos testes
+    monkeypatch.setattr(cliques.EscutaDeCliques, "iniciar", lambda self: False)
+    from agente.gui import palco
+
+    monkeypatch.setattr(palco, "posicao_do_cursor", lambda: None)   # nem o cursor de verdade
+
+
+@pytest.fixture(autouse=True)
 def _chaves_de_api_fixas(monkeypatch):
     """Garante chaves de API mesmo com ordem de import variável."""
     from agente import config as config_mod

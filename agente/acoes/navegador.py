@@ -557,16 +557,11 @@ def fechar_navegador() -> str:
 ACOES = [
     {
         "nome": "abrir_no_navegador",
-        "descricao": (
-            "Abre um site ou pesquisa no Firefox próprio da Metis, para ela ler, "
-            "preencher e clicar. Use quando ele pedir para você fazer algo num site; só "
-            "para abrir um site para ele, use abrir_endereco. voltar=true volta uma "
-            "página."
-        ),
+        "descricao": "Abre site ou pesquisa no Firefox da Metis para ela ler, preencher e clicar (só abrir para ele: abrir_endereco). voltar=true volta uma página.",
         "parametros": {
             "type": "object",
             "properties": {
-                "endereco": {"type": "string", "description": "Site (ex.: g1.globo.com) ou o que pesquisar."},
+                "endereco": {"type": "string", "description": "Site ou o que pesquisar."},
                 "voltar": {"type": "boolean"},
             },
         },
@@ -583,24 +578,20 @@ ACOES = [
     },
     {
         "nome": "ler_pagina",
-        "descricao": "Lê o texto da página aberta no navegador da Metis e resume ou responde a uma pergunta.",
+        "descricao": "Lê a página aberta no navegador da Metis e resume ou responde.",
         "parametros": {
             "type": "object",
-            "properties": {"pergunta": {"type": "string", "description": "O que ele quer saber (vazio = resumo)."}},
+            "properties": {"pergunta": {"type": "string", "description": "Vazio = resumo."}},
         },
         "executar": ler_pagina,
     },
     {
         "nome": "preencher_campo",
-        "descricao": (
-            "Preenche um campo de formulário no navegador da Metis (pelo nome do campo ou pelo "
-            "número do ver_pagina). Listas: o texto da opção. Caixas: 'sim'/'não'. Senha e "
-            "cartão ela não preenche."
-        ),
+        "descricao": "Preenche um campo no navegador da Metis (nome ou número do ver_pagina). Listas: texto da opção; caixas: sim/não. Nunca senha ou cartão.",
         "parametros": {
             "type": "object",
             "properties": {
-                "campo": {"type": "string", "description": "Nome do campo ou o número dele."},
+                "campo": {"type": "string", "description": "Nome ou número."},
                 "valor": {"type": "string"},
             },
             "required": ["campo", "valor"],
@@ -609,13 +600,10 @@ ACOES = [
     },
     {
         "nome": "clicar_na_pagina",
-        "descricao": (
-            "Clica num botão ou link do navegador da Metis, pelo texto ou pelo número do "
-            "ver_pagina. Enviar/comprar/excluir pede confirmação na tela."
-        ),
+        "descricao": "Clica num botão ou link do navegador da Metis (texto ou número do ver_pagina). Enviar/comprar/excluir confirma na tela.",
         "parametros": {
             "type": "object",
-            "properties": {"alvo": {"type": "string", "description": "Texto do botão/link ou o número."}},
+            "properties": {"alvo": {"type": "string", "description": "Texto ou número."}},
             "required": ["alvo"],
         },
         "executar": clicar_na_pagina,

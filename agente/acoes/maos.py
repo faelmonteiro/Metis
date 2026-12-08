@@ -414,22 +414,15 @@ def rolar_tela(direcao: str = "baixo", quanto: int = 5) -> str:
 ACOES = [
     {
         "nome": "clicar_em",
-        "descricao": (
-            "Clica num botão, link, menu ou aba do programa aberto, achando o TEXTO dele "
-            "na tela ('clica em Salvar'). Passe o texto como aparece; nunca invente "
-            "coordenadas. Se achar mais de um, pergunte qual e repita com ocorrencia."
-        ),
+        "descricao": "Clica num botão, link, menu ou aba pelo TEXTO visível dele (nunca invente coordenadas). Se houver vários, pergunte qual e repita com ocorrencia.",
         "parametros": {
             "type": "object",
             "properties": {
-                "texto": {"type": "string", "description": "O texto escrito no que deve ser clicado."},
-                "ocorrencia": {"type": "integer",
-                               "description": "Qual delas, de cima para baixo, quando há várias (1, 2...)."},
-                "botao": {"type": "string", "enum": ["esquerdo", "direito"],
-                          "description": "direito = abrir o menu de contexto."},
-                "duplo": {"type": "boolean", "description": "Clique duplo (abrir arquivo, por exemplo)."},
-                "onde": {"type": "string", "enum": ["janela", "tela"],
-                         "description": "janela = a que ele estava usando (padrão); tela = tudo."},
+                "texto": {"type": "string"},
+                "ocorrencia": {"type": "integer", "description": "1, 2... de cima para baixo."},
+                "botao": {"type": "string", "enum": ["esquerdo", "direito"], "description": "direito = menu de contexto."},
+                "duplo": {"type": "boolean"},
+                "onde": {"type": "string", "enum": ["janela", "tela"], "description": "janela (padrão) ou tela."},
             },
             "required": ["texto"],
         },
@@ -437,16 +430,12 @@ ACOES = [
     },
     {
         "nome": "digitar_texto",
-        "descricao": (
-            "Digita um texto na janela que o usuário estava usando, onde o cursor de texto "
-            "estiver ('escreve isso aqui', 'digita meu e-mail'). enter=true aperta Enter depois. "
-            "Para comandos no terminal, prefira executar_comando."
-        ),
+        "descricao": "Digita na janela em uso, onde estiver o cursor. enter=true aperta Enter. Comandos de terminal: executar_comando.",
         "parametros": {
             "type": "object",
             "properties": {
-                "texto": {"type": "string", "description": "O texto a digitar, exatamente."},
-                "enter": {"type": "boolean", "description": "Apertar Enter no fim."},
+                "texto": {"type": "string", "description": "Exatamente."},
+                "enter": {"type": "boolean"},
             },
             "required": ["texto"],
         },
@@ -454,15 +443,12 @@ ACOES = [
     },
     {
         "nome": "apertar_teclas",
-        "descricao": (
-            "Aperta tecla ou atalho na janela atual ('ctrl+s', 'alt+f4', 'enter', 'esc', "
-            "'baixo'). Para atalhos de programa; janelas do sistema têm ações próprias."
-        ),
+        "descricao": "Aperta tecla ou atalho na janela atual ('ctrl+s', 'enter', 'esc').",
         "parametros": {
             "type": "object",
             "properties": {
-                "atalho": {"type": "string", "description": "Ex.: 'ctrl+s', 'ctrl+shift+t', 'enter'."},
-                "vezes": {"type": "integer", "description": "Quantas vezes apertar (padrão 1)."},
+                "atalho": {"type": "string"},
+                "vezes": {"type": "integer", "description": "Padrão 1."},
             },
             "required": ["atalho"],
         },
@@ -470,7 +456,7 @@ ACOES = [
     },
     {
         "nome": "rolar_tela",
-        "descricao": "Rola a janela que o usuário estava usando para cima ou para baixo ('desce a página').",
+        "descricao": "Rola a janela em uso para cima ou para baixo.",
         "parametros": {
             "type": "object",
             "properties": {

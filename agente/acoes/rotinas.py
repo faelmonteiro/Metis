@@ -205,12 +205,7 @@ def gerenciar_rotinas(acao: str, nome: str = "", horario: str = "", dias: str = 
 ACOES = [
     {
         "nome": "criar_rotina",
-        "descricao": (
-            "Cria (ou substitui) uma rotina: uma lista de passos que roda com um "
-            "nome só. Cada passo é {acao: nome de outra ferramenta, argumentos: "
-            "objeto com os argumentos dela}. Ex.: 'modo trabalho' = abrir_app "
-            "{nome: 'vs code'}, controlar_som {acao: 'definir', valor: 30}."
-        ),
+        "descricao": "Cria ou substitui uma rotina: passos {acao: outra ferramenta, argumentos: objeto} rodados por um nome só. Ex.: 'modo trabalho' = abrir_app {nome: 'vs code'}, controlar_som {acao: 'definir', valor: 30}.",
         "parametros": {
             "type": "object",
             "properties": {
