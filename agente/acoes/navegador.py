@@ -210,16 +210,25 @@ _JS = r"""
       return {busca: !!busca, compositor: !!compositor, texto: texto.slice(0, 2500), qr: !!qr,
               valor: compositor ? textoCampo(compositor) : ""};
     };
+    // Nome exato primeiro; senão, quem tem todas as palavras do pedido ("joao" -> "João Silva").
+    // O mesmo chat pode aparecer duas vezes na lista: conta NOMES diferentes.
     const acharContato = () => {
       const pedido = norm(args.contato);
-      const encontrados = [];
+      const palavras = pedido.split(" ").filter(Boolean);
+      const exatos = [], parciais = [];
       for (const seletor of args.contatos || []) {
         for (const el of visiveis(seletor)) {
-          const rotulo = el.getAttribute("title") || el.getAttribute("aria-label") || el.innerText || "";
-          if (norm(rotulo) === pedido && !encontrados.includes(el)) encontrados.push(el);
+          const nome = (el.getAttribute("title") || el.getAttribute("aria-label") || el.innerText || "")
+              .replace(/\s+/g, " ").trim();
+          const n = norm(nome);
+          if (!n) continue;
+          if (n === pedido) exatos.push({el, nome});
+          else if (palavras.every((p) => n.split(" ").some((w) => w.startsWith(p)))) parciais.push({el, nome});
         }
       }
-      return encontrados;
+      const lista = exatos.length ? exatos : parciais;
+      const nomes = [...new Set(lista.map((c) => c.nome))];
+      return {lista, nomes};
     };
     if (args.operacao === "estado") return estado();
     if (args.operacao === "preencher_busca" || args.operacao === "preencher_compositor") {
@@ -229,10 +238,10 @@ _JS = r"""
       return {ok: true, valor: textoCampo(el)};
     }
     if (args.operacao === "contato") {
-      const encontrados = acharContato();
-      if (encontrados.length !== 1) return {quantidade: encontrados.length};
-      if (args.clicar) encontrados[0].click();
-      return {quantidade: 1};
+      const {lista, nomes} = acharContato();
+      if (nomes.length !== 1) return {quantidade: nomes.length, nomes: nomes.slice(0, 8)};
+      if (args.clicar) lista[0].el.click();
+      return {quantidade: 1, nome: nomes[0]};
     }
     if (args.operacao === "cabecalho") {
       const pedido = norm(args.contato);

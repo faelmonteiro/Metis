@@ -120,7 +120,8 @@ def _interpretar(resposta: str) -> tuple[list[tuple[Path, str]], str]:
     resumo = ""
     for linha in resposta.splitlines():
         if caminho_atual is not None:
-            if linha == "=== FIM ===":
+            if linha.strip() == "=== FIM ===":
+                linhas_conteudo = _sem_cercas(linhas_conteudo)
                 conteudo = "\n".join(linhas_conteudo)
                 if linhas_conteudo:
                     conteudo += "\n"
@@ -130,24 +131,20 @@ def _interpretar(resposta: str) -> tuple[list[tuple[Path, str]], str]:
             else:
                 linhas_conteudo.append(linha)
             continue
-        if resumo:
-            if linha.strip():
-                raise ErroDeAcao("a linha RESUMO precisa vir depois de todos os arquivos")
-            continue
-        if linha.startswith("=== ARQUIVO: ") and linha.endswith(" ==="):
-            nome = linha[len("=== ARQUIVO: "):-len(" ===")]
+        limpa = linha.strip().strip("*`").strip()
+        if limpa.startswith("=== ARQUIVO: ") and limpa.endswith(" ==="):
+            nome = limpa[len("=== ARQUIVO: "):-len(" ===")]
             caminho_atual = _caminho_relativo(nome, "arquivo gerado")
             continue
-        if linha.startswith("RESUMO:"):
-            if arquivos_gerados and not resumo:
-                resumo = linha[len("RESUMO:"):].strip()[:300]
-            else:
-                raise ErroDeAcao("a resposta do modelo não seguiu o formato de arquivos e resumo")
+        if limpa.upper().startswith("RESUMO:") and not resumo:
+            resumo = limpa[len("RESUMO:"):].strip()[:300]
             continue
-        if linha.strip():
-            raise ErroDeAcao("a resposta do modelo não seguiu o formato de arquivos e resumo")
-    if caminho_atual is not None or not arquivos_gerados or not resumo:
-        raise ErroDeAcao("o modelo não devolveu arquivos completos e um RESUMO")
+        # Fora dos blocos: conversa do modelo ("Claro! Aqui está:"), cercas soltas... ignora.
+    if caminho_atual is not None:
+        raise ErroDeAcao("o modelo cortou a resposta no meio de um arquivo; nada foi gravado")
+    if not arquivos_gerados:
+        raise ErroDeAcao("o modelo não devolveu nenhum arquivo no formato combinado")
+    resumo = resumo or "Código gerado."
     if len(arquivos_gerados) > MAX_ARQUIVOS_GERADOS:
         raise ErroDeAcao("o modelo tentou gerar arquivos demais")
     if sum(len(conteudo) for _, conteudo in arquivos_gerados) > MAX_TEXTO_GERADO:
@@ -156,6 +153,17 @@ def _interpretar(resposta: str) -> tuple[list[tuple[Path, str]], str]:
     if len(set(nomes)) != len(nomes):
         raise ErroDeAcao("o modelo repetiu o mesmo caminho de arquivo")
     return arquivos_gerados, resumo
+
+
+def _sem_cercas(linhas: list[str]) -> list[str]:
+    """Tira as cercas de markdown (```python ... ```) que o modelo põe em volta do código."""
+    while linhas and not linhas[0].strip():
+        linhas = linhas[1:]
+    while linhas and not linhas[-1].strip():
+        linhas = linhas[:-1]
+    if len(linhas) >= 2 and linhas[0].strip().startswith("```") and linhas[-1].strip() == "```":
+        return linhas[1:-1]
+    return linhas
 
 
 def _restaurar(base: Path, alteracoes: list[tuple[Path, Path | None]]) -> None:
@@ -180,7 +188,7 @@ def _gravar(base: Path, gerados: list[tuple[Path, str]]) -> list[tuple[Path, Pat
     if any(not alvo.is_file() for alvo in existentes):
         raise ErroDeAcao("um dos destinos já existe e não é um arquivo")
     if len(existentes) > 3 and not confirmar(
-        f"Vou sobrescrever {len(existentes)} arquivos. Já fiz cópias em .metis-backup. Continuar?"
+        f"Vou sobrescrever {len(existentes)} arquivos (guardo cópias em .metis-backup antes). Continuar?"
     ):
         return None
 

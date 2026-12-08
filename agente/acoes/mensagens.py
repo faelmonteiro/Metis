@@ -125,7 +125,11 @@ def mandar_mensagem(contato: str, texto: str, app: str = "whatsapp") -> str:
         if quantidade == 0:
             raise ErroDeAcao(f"não encontrei o contato '{contato}'")
         if quantidade > 1:
-            raise ErroDeAcao(f"achei mais de um resultado exato para '{contato}'; refine o contato")
+            nomes = "; ".join(encontrados.get("nomes") or [])
+            raise ErroDeAcao(f"achei mais de um resultado para '{contato}' ({nomes}); pergunte qual e "
+                             "chame de novo com o nome completo")
+        # "joao" pode ter achado "João Silva": daqui em diante, o nome de verdade
+        contato = encontrados.get("nome") or contato
         selecionado = _js(sessao, aba, app, "contato", contato=contato, clicar=True)
         if selecionado.get("quantidade") != 1:
             raise ErroDeAcao("o resultado do contato mudou; não abri a conversa")
@@ -189,7 +193,7 @@ ACOES = [{
     "parametros": {
         "type": "object",
         "properties": {
-            "contato": {"type": "string", "description": "Nome exato do contato."},
+            "contato": {"type": "string", "description": "Nome do contato (pode ser só uma parte, ex.: 'João')."},
             "texto": {"type": "string", "description": "Texto a enviar."},
             "app": {"type": "string", "enum": ["whatsapp", "telegram"]},
         },

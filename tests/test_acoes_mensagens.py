@@ -36,7 +36,9 @@ class _SessaoFalsa:
         if operacao == "preencher_busca":
             return {"ok": True, "valor": args["texto"]}
         if operacao == "contato":
-            return {"quantidade": self.quantidade_contatos}
+            if self.quantidade_contatos == 1:
+                return {"quantidade": 1, "nome": getattr(self, "nome_real", args["contato"])}
+            return {"quantidade": self.quantidade_contatos, "nomes": ["Ana Paula", "Ana Lima"]}
         if operacao == "cabecalho":
             return {"ok": True}
         if operacao == "preencher_compositor":
@@ -97,11 +99,20 @@ class TestMandarMensagem(unittest.TestCase):
         self.assertIn("Escaneie o QR code", resultado)
         self.assertEqual(self.sessao.comandos, [])
 
+    def test_nome_parcial_usa_o_nome_completo_achado(self):
+        self.sessao.nome_real = "João Silva"
+        perguntas = []
+        base.definir_confirmador(lambda q: perguntas.append(q) or True)
+        self.assertIn("João Silva", mensagens.mandar_mensagem("joao", "Oi"))
+        self.assertIn("para João Silva", perguntas[0])
+        cabecalhos = {a["contato"] for a in self.sessao.chamadas_js if a["operacao"] == "cabecalho"}
+        self.assertEqual(cabecalhos, {"João Silva"})
+
     def test_nao_escolhe_entre_resultados_ambiguos(self):
         self.sessao.quantidade_contatos = 2
         base.definir_confirmador(lambda _: True)
 
-        with self.assertRaisesRegex(base.ErroDeAcao, "mais de um resultado"):
+        with self.assertRaisesRegex(base.ErroDeAcao, r"mais de um resultado.*Ana Paula; Ana Lima"):
             mensagens.mandar_mensagem("Ana", "Oi")
 
         self.assertEqual(self.sessao.comandos, [])
@@ -138,3 +149,4 @@ class TestMandarMensagem(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

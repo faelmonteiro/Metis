@@ -110,3 +110,27 @@ class TestProgramar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRespostaDoModeloImperfeita(unittest.TestCase):
+    """Modelos conversam e põem cercas de markdown; isso não pode quebrar o pedido."""
+
+    def test_ignora_conversa_e_tira_cercas(self):
+        from agente.acoes import programar as p
+
+        resposta = ("Claro! Aqui está:\n\n=== ARQUIVO: a.py ===\n```python\nprint(1)\n```\n"
+                    "=== FIM ===\n\nRESUMO: criei a.py\nEspero ter ajudado.")
+        self.assertEqual(p._interpretar(resposta), ([(Path("a.py"), "print(1)\n")], "criei a.py"))
+
+    def test_sem_resumo_usa_padrao(self):
+        from agente.acoes import programar as p
+
+        self.assertEqual(p._interpretar("=== ARQUIVO: a.py ===\nx = 1\n=== FIM ===")[1], "Código gerado.")
+
+    def test_resposta_cortada_ou_sem_arquivo_falha(self):
+        from agente.acoes import programar as p
+        from agente.acoes.base import ErroDeAcao
+
+        for resposta in ["=== ARQUIVO: a.py ===\nprint(1)", "só conversa, nenhum arquivo"]:
+            with self.subTest(resposta=resposta), self.assertRaises(ErroDeAcao):
+                p._interpretar(resposta)
