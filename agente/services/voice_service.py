@@ -24,6 +24,7 @@ e pipes.
 """
 import base64
 import contextlib
+import functools
 import io
 import logging
 import os
@@ -69,12 +70,18 @@ PROMPT_ACOES = (
     "pesquisar na web em segundo plano e olhar a tela quando ele pedir "
     "(olhar_tela), e mexer DENTRO dos programas: clicar no texto de um botão "
     "(clicar_em), digitar (digitar_texto), apertar atalhos (apertar_teclas) e "
-    "rolar (rolar_tela). Brilho, Wi-Fi, Bluetooth e desligar/bloquear têm "
+    "rolar (rolar_tela); para vários desses seguidos, use fazer_passos numa "
+    "chamada só (ele devolve o texto da janela no fim: não precisa olhar_tela "
+    "para conferir). Brilho, Wi-Fi, Bluetooth e desligar/bloquear têm "
     "ferramentas próprias, e arquivos também: achar, mover, renomear, mandar "
     "para a lixeira, organizar pastas e ler/resumir PDF, Word e planilhas. "
     "Para fazer algo num site por ele (pesquisar, preencher formulário, clicar), "
     "use o navegador próprio: abrir_no_navegador, depois ver_pagina, "
-    "preencher_campo e clicar_na_pagina. "
+    "preencher_campo e clicar_na_pagina. Se a página já está no navegador DELE "
+    "(aberta com abrir_endereco), ler_pagina lê o que aparece; para clicar ou "
+    "digitar nela use fazer_passos. Para pesquisar num site, abra direto o "
+    "endereço da busca (ex.: https://www.youtube.com/results?search_query=...) "
+    "em vez de clicar na caixa e digitar. "
     "Para criar ou consertar código, use programar: ele salva os arquivos numa "
     "pasta dentro de Documentos/Metis/Codigo (ou na pasta indicada), faz cópia "
     "antes de sobrescrever e permite desfazer. "
@@ -116,7 +123,44 @@ PROMPT_ACOES = (
     "Se ele pedir para desfazer, use a ferramenta desfazer. "
     "Quando ele contar algo duradouro sobre si (nome, gostos, trabalho, rotina) "
     "ou pedir para você lembrar de algo, CHAME lembrar_fato (dizer 'guardei' "
-    "sem chamar a ferramenta não guarda nada) e confirme em poucas palavras."
+    "sem chamar a ferramenta não guarda nada) e confirme em poucas palavras. "
+    "Faça cada pedido com o menor número de chamadas: chame cada ferramenta UMA vez "
+    "e não repita a mesma chamada que já deu um resultado; se algo falhar duas "
+    "vezes do mesmo jeito, mude de caminho ou diga a ele o que está impedindo."
+)
+
+# A mesma ideia para as ferramentas GRANDES (agente.acoes._grandes), que vão para
+# o Gemini Live e os modelos de nuvem: poucas, cada uma faz o pedido inteiro.
+PROMPT_ACOES_GRANDES = (
+    " Você também controla o computador do usuário com as ferramentas. Faça cada "
+    "pedido com o MENOR número de chamadas: uma ferramenta recebe a tarefa inteira. "
+    "abrir: apps, sites, arquivos, pastas e pesquisas na web (para buscar num site, "
+    "abra direto o endereço da busca, ex.: https://www.youtube.com/results?search_query=...). "
+    "agir_no_app: tudo dentro de um programa (clicar pelo texto visível, digitar, "
+    "teclas, rolar) numa lista de passos; ela devolve o que a janela mostra no fim, "
+    "então não chame olhar_tela só para conferir. agir_na_pagina: o navegador da "
+    "Metis (abrir, ver, ler, preencher, clicar) também numa lista de passos; se a "
+    "página está no navegador DELE, os passos ler e ver leem a tela. olhar_tela só "
+    "quando ele pedir para olhar, ver ou ler a tela; se ele falar de uma parte ('isso "
+    "aqui'), use onde=area. marcar_na_tela mostra onde fica algo sem clicar. "
+    "som_e_midia, ajustes (brilho, Wi-Fi, Bluetooth, energia), controlar_janela, "
+    "lembretes, rotinas, arquivos, ler_arquivo e escrever_arquivo (inclusive PDF "
+    "e trecho de config), mandar_mensagem (confirma na tela), tocar_video, "
+    "programar, consultar_clima, consultar_sistema, briefing_do_dia e "
+    "pesquisa_em_segundo_plano fazem o que o nome diz. Para explicar um assunto use "
+    "explicar; para fluxograma, mapa mental, tabela, gráfico ou linha do tempo, "
+    "desenhar_no_quadro; para ensinar a fazer algo no app dele, mostrar_passo (um "
+    "passo por vez, esperando o clique dele). Em pedidos com 3 ou mais partes, "
+    "lista_de_passos. Se um pedido combinar com uma habilidade aprendida, chame "
+    "habilidade com acao=usar antes; se ele pedir para aprender, acao=salvar. "
+    "Para o resto, executar_comando (roda escondido; mostrar=true só se ele pedir "
+    "para ver). Só aja quando ele PEDIR algo; se só comentar ('tô com fome'), "
+    "converse. Quando uma ferramenta faz o pedido, CHAME, não diga só que vai "
+    "fazer. Nunca diga que fez antes do resultado; depois dele, confirme em uma "
+    "frase curta usando só o que o resultado diz. Se der erro, diga o problema em "
+    "poucas palavras; se falhar duas vezes do mesmo jeito, mude de caminho em vez "
+    "de repetir. Desfazer: desfazer. Quando ele contar algo duradouro sobre si ou "
+    "pedir para lembrar, CHAME memoria com acao=guardar."
 )
 
 # Exemplos de conversa (few-shot), enviados antes do histórico e nunca salvos.
@@ -1645,8 +1689,10 @@ class SessaoDeVoz:
         ao_inicio_fala: Callable[[], None] = _nada,
         aviso_inicial: Optional[Callable[[], str]] = None,
         escolher_ferramentas: Optional[Callable[[str, set], list]] = None,
+        prompt_acoes: str = PROMPT_ACOES,
     ):
         self.cliente = cliente
+        self.prompt_acoes = prompt_acoes  # PROMPT_ACOES_GRANDES com as ferramentas grandes
         # (pedido, ações usadas há pouco) -> declarações só do que interessa a
         # este pedido (ver agente.acoes.escolher). Sem isso, vão todas.
         self.escolher_ferramentas = escolher_ferramentas
@@ -1895,7 +1941,7 @@ class SessaoDeVoz:
         agir = bool(self.ferramentas) and getattr(self.cliente, "sabe_agir", False)
         from agente.memoria import texto_para_prompt
 
-        prompt = (self.prompt_sistema + agora_por_extenso() + (PROMPT_ACOES if agir else "")
+        prompt = (self.prompt_sistema + agora_por_extenso() + (self.prompt_acoes if agir else "")
                   + texto_para_prompt())
         mensagens = [{"role": "system", "content": prompt}]
         mensagens += EXEMPLOS_VOZ
@@ -2105,8 +2151,12 @@ def criar_sessao_do_config(
         from agente import acoes as catalogo
         from agente.acoes.base import definir_cerebro
 
-        acoes = {"ferramentas": catalogo.declaracoes_openai(), "executar_acao": catalogo.executar,
-                 "escolher_ferramentas": catalogo.escolher}
+        # Cérebro de nuvem: ferramentas grandes. Modelo local (Ollama): as pequenas.
+        grandes = ((papeis.get("cerebro") or {}).get("servidor") or "").lower() != SERVIDOR_OLLAMA
+        acoes = {"ferramentas": catalogo.declaracoes_openai(usar_grandes=grandes),
+                 "executar_acao": catalogo.executar_pedido,
+                 "escolher_ferramentas": functools.partial(catalogo.escolher, usar_grandes=grandes),
+                 "prompt_acoes": PROMPT_ACOES_GRANDES if grandes else PROMPT_ACOES}
         definir_cerebro(cliente.cerebro)  # tarefas em segundo plano pensam com ele
     sessao = SessaoDeVoz(
         cliente,
@@ -2162,7 +2212,8 @@ def _talvez_sessao_live(papeis: dict, buscar_servidor, historico, callbacks: dic
         from agente import acoes as catalogo
         from agente.acoes.base import definir_cerebro
 
-        acoes = {"ferramentas": catalogo.declaracoes_openai(), "executar_acao": catalogo.executar}
+        acoes = {"ferramentas": catalogo.declaracoes_openai(usar_grandes=True),
+                 "executar_acao": catalogo.executar_pedido}
         # Pesquisas em segundo plano pensam em texto: um modelo comum do mesmo servidor.
         texto = [m for m in info.get("modelos") or [] if not e_modelo_live(m)]
         if texto:

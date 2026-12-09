@@ -28,7 +28,7 @@ PREFIXO = "metis-rotina-"
 RAIZ_PROJETO = Path(__file__).resolve().parents[2]
 MAX_PASSOS = 12
 # Rotinas não chamam rotinas nem desfazem: evita laço e passo sem sentido.
-PROIBIDAS = {"criar_rotina", "executar_rotina", "gerenciar_rotinas", "desfazer"}
+PROIBIDAS = {"criar_rotina", "executar_rotina", "gerenciar_rotinas", "rotinas", "desfazer"}
 # Depois de abrir um app, a janela dele demora a existir.
 ESPERA_JANELA_S = 8.0
 DIAS = {"todos": "*-*-*", "uteis": "Mon..Fri *-*-*", "fim_de_semana": "Sat,Sun *-*-*"}
@@ -68,7 +68,6 @@ def _achar(nome: str) -> tuple[str, dict]:
 def criar_rotina(nome: str, passos: list) -> str:
     from agente import acoes
 
-    catalogo = acoes.carregar()
     if not isinstance(passos, list) or not passos:
         raise ErroDeAcao("a rotina precisa de pelo menos um passo")
     if len(passos) > MAX_PASSOS:
@@ -77,7 +76,7 @@ def criar_rotina(nome: str, passos: list) -> str:
     for i, passo in enumerate(passos, 1):
         acao = (passo or {}).get("acao", "") if isinstance(passo, dict) else ""
         args = (passo or {}).get("argumentos") or {}
-        if acao in PROIBIDAS or acao not in catalogo:
+        if acao in PROIBIDAS or not acoes.existe(acao):
             raise ErroDeAcao(f"o passo {i} usa uma ação que não pode estar numa rotina: '{acao}'")
         if not isinstance(args, dict):
             raise ErroDeAcao(f"os argumentos do passo {i} precisam ser um objeto")

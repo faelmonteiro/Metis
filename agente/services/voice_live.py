@@ -33,7 +33,7 @@ from typing import Callable, Optional
 
 from agente.memoria import texto_para_prompt
 from agente.services.voice_service import (
-    PROMPT_ACOES,
+    PROMPT_ACOES_GRANDES,
     PROMPT_VOZ,
     SENSIBILIDADES,
     TAXA_MICROFONE,
@@ -122,8 +122,10 @@ class SessaoLive:
         ao_acao: Callable[[str, dict], None] = _nada,
         ao_inicio_fala: Callable[[], None] = _nada,
         aviso_inicial: Optional[Callable[[], str]] = None,
+        prompt_acoes: str = PROMPT_ACOES_GRANDES,
     ):
         self.api_key = api_key
+        self.prompt_acoes = prompt_acoes
         self.modelo = modelo.removeprefix("models/")
         self.voz = voz or VOZ_LIVE_PADRAO
         self.microfone = microfone or Microfone()
@@ -329,7 +331,7 @@ class SessaoLive:
     def _setup(self) -> dict:
         prompt = self.prompt_sistema + agora_por_extenso()
         if self.ferramentas:
-            prompt += PROMPT_ACOES
+            prompt += self.prompt_acoes
         prompt += texto_para_prompt()
         anteriores = self.historico[-self.max_historico:]
         if anteriores and not self._retomar:

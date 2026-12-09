@@ -161,6 +161,25 @@ def achar(palavras: list[dict], alvo: str) -> list[dict]:
     return [a for a in unicos if a["nota"] >= melhor - 0.02]
 
 
+def texto_em_linhas(palavras: list[dict]) -> str:
+    """As palavras do OCR de volta em linhas, de cima para baixo."""
+    linhas = [sorted(g, key=lambda p: p["x"]) for g in _linhas(palavras)]
+    linhas.sort(key=lambda g: (min(p["y"] for p in g) // 8, g[0]["x"]))
+    return "\n".join(" ".join(p["texto"] for p in g) for g in linhas)
+
+
+def ler_janela() -> tuple[str, str]:
+    """(texto visível da janela em uso, pelo OCR; nome dela). Nada sai do PC."""
+    janela, regiao, _ = _alvo("janela")
+    arquivo, _fator, pasta = _fotografar(regiao)
+    try:
+        palavras = ler_palavras(arquivo)
+    finally:
+        pasta.cleanup()
+    nome = (janela or {}).get("title") or (janela or {}).get("class") or "tela"
+    return texto_em_linhas(palavras), nome
+
+
 def _parecidos(palavras: list[dict], alvo: str) -> list[str]:
     textos = list(dict.fromkeys(
         [" ".join(p["texto"] for p in linha) for linha in _linhas(palavras)]
@@ -411,10 +430,104 @@ def rolar_tela(direcao: str = "baixo", quanto: int = 5) -> str:
     return f"Rolei para {'cima' if sobe else 'baixo'} em '{janela.get('title') or janela.get('class')}'."
 
 
+MAX_PASSOS = 15
+_PARA = ("não achei", "nao achei", "cancelado", "achei '")   # o passo não aconteceu: para a lista
+
+
+def fazer_passos(passos: list, ver_no_fim: bool = True) -> str:
+    """Vários passos de mãos numa chamada (como uma pessoa faria em sequência).
+
+    Cada ida e volta ao modelo custa segundos; uma tarefa de 5 cliques e
+    digitações virava 5 a 10 chamadas. Aqui é uma só, e o resultado já traz o
+    texto da janela depois dos passos, sem precisar de olhar_tela para conferir.
+    Para no primeiro passo que não aconteceu e diz qual.
+    """
+    if not isinstance(passos, list) or not passos:
+        raise ErroDeAcao("mande a lista de passos")
+    if len(passos) > MAX_PASSOS:
+        raise ErroDeAcao(f"no máximo {MAX_PASSOS} passos por vez")
+    feitos: list[str] = []
+    for i, p in enumerate(passos, 1):
+        if not isinstance(p, dict):
+            raise ErroDeAcao(f"o passo {i} não é um objeto")
+        o_que = normalizar(str(p.get("fazer", "")))
+        try:
+            if o_que == "clicar":
+                r = clicar_em(str(p.get("texto", "")), int(p.get("ocorrencia") or 0),
+                              botao=str(p.get("botao") or "esquerdo"), duplo=bool(p.get("duplo")))
+            elif o_que == "digitar":
+                r = digitar_texto(str(p.get("texto", "")), bool(p.get("enter")))
+            elif o_que == "tecla":
+                r = apertar_teclas(str(p.get("atalho") or p.get("texto") or ""), int(p.get("vezes") or 1))
+            elif o_que == "rolar":
+                r = rolar_tela(str(p.get("direcao") or "baixo"), int(p.get("quanto") or 5))
+            elif o_que == "esperar":
+                segundos = max(0.2, min(float(p.get("segundos") or 1), 10.0))
+                time.sleep(segundos)
+                r = f"Esperei {segundos:g} s."
+            else:
+                raise ErroDeAcao(f"passo {i}: 'fazer' deve ser clicar, digitar, tecla, rolar ou esperar")
+        except ErroDeAcao as e:
+            r = f"Erro: {e}"
+        feitos.append(f"{i}. {r}")
+        if r.lower().startswith(("erro",) + _PARA):
+            feitos.append(f"Parei no passo {i}; os seguintes não foram feitos.")
+            break
+        if o_que in ("clicar", "tecla") and i < len(passos):
+            time.sleep(0.35)  # o app reagir antes do próximo passo ler a tela
+    texto = "\n".join(feitos)
+    if ver_no_fim:
+        time.sleep(0.3)
+        try:
+            visivel, nome = ler_janela()
+            texto += f"\nAgora a janela '{nome}' mostra (lido da tela):\n{visivel[:1500]}"
+        except ErroDeAcao:
+            pass
+    return texto
+
+
 ACOES = [
     {
+        "nome": "fazer_passos",
+        "descricao": (
+            "Faz vários passos seguidos na janela em uso, numa chamada só: clicar (texto visível), "
+            "digitar, tecla (atalho), rolar, esperar. Prefira a chamar clicar_em/digitar_texto/"
+            "apertar_teclas um por um. Para no primeiro que falhar; no fim devolve o texto da janela, "
+            "então não precisa de olhar_tela para conferir."
+        ),
+        "parametros": {
+            "type": "object",
+            "properties": {
+                "passos": {
+                    "type": "array",
+                    "description": "Ex.: [{fazer:'clicar',texto:'Pesquisar'},{fazer:'digitar',texto:'gatos',enter:true}]",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "fazer": {"type": "string", "enum": ["clicar", "digitar", "tecla", "rolar", "esperar"]},
+                            "texto": {"type": "string", "description": "clicar: texto visível; digitar: o texto."},
+                            "ocorrencia": {"type": "integer"},
+                            "botao": {"type": "string", "enum": ["esquerdo", "direito"]},
+                            "duplo": {"type": "boolean"},
+                            "enter": {"type": "boolean"},
+                            "atalho": {"type": "string", "description": "tecla: 'ctrl+s', 'tab', 'enter'."},
+                            "vezes": {"type": "integer"},
+                            "direcao": {"type": "string", "enum": ["baixo", "cima"]},
+                            "quanto": {"type": "integer"},
+                            "segundos": {"type": "number"},
+                        },
+                        "required": ["fazer"],
+                    },
+                },
+                "ver_no_fim": {"type": "boolean", "description": "Padrão true."},
+            },
+            "required": ["passos"],
+        },
+        "executar": fazer_passos,
+    },
+    {
         "nome": "clicar_em",
-        "descricao": "Clica num botão, link, menu ou aba pelo TEXTO visível dele (nunca invente coordenadas). Se houver vários, pergunte qual e repita com ocorrencia.",
+        "descricao": "Clica num botão, link, menu ou aba pelo TEXTO visível dele (nunca invente coordenadas). Se houver vários, pergunte qual e repita com ocorrencia. Clique + digitar + teclas seguidos: fazer_passos.",
         "parametros": {
             "type": "object",
             "properties": {
