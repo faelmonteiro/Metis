@@ -143,7 +143,8 @@ def janela(monkeypatch):
     from vision import ui
     monkeypatch.setattr(ui, "capture_screen", lambda modo="fullscreen": PNG_1X1)
     monkeypatch.setattr(ui, "get_active_window_cwd", lambda: None)
-    monkeypatch.setattr(ui, "ocr_disponivel", lambda: True)
+    from vision import overlay_conversa  # a parte da janela que roda o OCR
+    monkeypatch.setattr(overlay_conversa, "ocr_disponivel", lambda: True)
     monkeypatch.setattr(ui.ScreenAIOverlay, "animate_to_bottom_right", lambda self: None)
     iniciados = []
     monkeypatch.setattr(ui.OcrWorker, "start", lambda self: iniciados.append(self))
