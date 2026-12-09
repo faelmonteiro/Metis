@@ -256,24 +256,3 @@ def get_server_models(server_id: str) -> List[str]:
     # 2. Tenta provedor builtin (case-insensitive)
     from .builtin import get_models_for_provider
     return get_models_for_provider(server_id)
-
-
-def get_all_models_for_provider(provider: str) -> List[str]:
-    """Retorna todos os modelos (builtin + custom_servers) para um provedor."""
-    from .builtin import get_models_for_provider
-    builtin = get_models_for_provider(provider)
-    custom = get_server_models(provider)  # já mescla ambos
-    # Merge sem duplicatas
-    seen = set()
-    result = []
-    for m in builtin + custom:
-        if m not in seen:
-            seen.add(m)
-            result.append(m)
-    return result
-
-
-def sync_from_config(config_data: Dict) -> None:
-    """Sincroniza servidores customizados vindos de outro config (ex: providers_manager)."""
-    # Esta função é usada para migração/importação
-    pass

@@ -22,7 +22,6 @@ from agente.acoes.base import ErroDeAcao
 
 RAIZ = Path(__file__).resolve().parents[2]
 MIN_PASSOS, MAX_PASSOS = 2, 10
-ESTADOS = ("pendente", "fazendo", "feito", "pulado")
 
 
 def _pasta() -> Path:

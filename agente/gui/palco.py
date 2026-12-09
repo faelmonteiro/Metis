@@ -156,18 +156,6 @@ def achar_lugar(altura: float, cols, ocupados) -> tuple[float, float, float, flo
     return melhor[1] if melhor else None
 
 
-def perimetro(caixa, semente: int = 3):
-    """Volta pela borda do cartão a partir do canto de cima à esquerda (caminho da caneta)."""
-    x, y, w, h = caixa
-    cantos = [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]
-    pts = []
-    for a, b in zip(cantos, cantos[1:]):
-        n = max(4, int(math.dist(a, b) / 24))
-        pts += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
-    pts.append(cantos[-1])
-    return tremer(pts, semente, 0.5)
-
-
 def rabisco(caixa, semente: int = 5):
     """Ida e volta por dentro do conteúdo, como quem escreve linha a linha."""
     x, y, w, h = caixa

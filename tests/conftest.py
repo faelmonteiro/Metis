@@ -31,7 +31,7 @@ _TEST_CONFIG_DIR = Path(tempfile.mkdtemp(prefix="metis-test-config-"))
 # EXPORTADAS no shell (o VS Code e alguns shells carregam o .env): fora com
 # elas, senão viram parte das impressões digitais da GUI.
 for _nome in list(os.environ):
-    if _nome.endswith("_MODEL") or _nome in {
+    if _nome.endswith("_MODEL") or _nome.startswith("OLLAMA_") or _nome in {
         "DEFAULT_PROVIDER", "DEFAULT_PROVIDER_MODEL", "SEARXNG_URL", "MAX_SEARCH_RESULTS",
         "SEARCH_TIMEOUT", "SYSTEM_PROMPT",
     }:
