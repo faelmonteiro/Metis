@@ -25,7 +25,7 @@ O **Metis** transforma o seu ambiente Linux em um ecossistema inteligente de alt
 
 Em vez de perder tempo pesquisando erros enigmáticos de compilação, decorando parâmetros complexos ou alternando entre navegadores para pedir ajuda a IAs, o Metis traz o poder dos modelos de linguagem mais avançados do mundo **diretamente para as suas mãos** — seja através de uma interface gráfica flutuante ultrarrápida, de visão de tela em tempo real ou diretamente na linha de comando do seu terminal.
 
-Tudo isso funcionando de forma **híbrida**: totalmente offline/local com **Ollama** (privacidade 100% garantida) ou acelerado por provedores em nuvem de alta velocidade (**Google Gemini 2.0 Flash, Groq, NVIDIA NIM, OpenRouter e G4F**).
+Tudo isso funcionando de forma **híbrida**: totalmente offline/local com **Ollama** (privacidade 100% garantida) ou acelerado por provedores em nuvem de alta velocidade (**Google Gemini 2.0 Flash, Groq, NVIDIA NIM e OpenRouter**).
 
 ---
 
@@ -61,7 +61,7 @@ O Metis não é apenas um chatbot; ele é um **agente capaz de agir**:
 
 ### ⌨️ 4. Copiloto de Terminal & Integração ZSH
 Para quem vive no terminal, o Metis se integra profundamente com o seu shell:
-* **`Ctrl + G` (Menu Interativo FZF):** Escolha o provedor e o modelo de IA usados no terminal (Ollama, G4F ou APIs) e sincronize com o Metis.
+* **`Ctrl + G` (Menu Interativo FZF):** Escolha o provedor e o modelo de IA usados no terminal (Ollama ou APIs) e sincronize com o Metis.
 * **`aith <tópico>`:** Modo didático: explica um comando ou conceito passo a passo.
 * **`Ctrl + Shift + E` (Explain Screen):** Captura o buffer de saída do terminal no Kitty e explica o erro ocorrido imediatamente.
 * **`Alt + H` / `iah`:** Histórico pesquisável com todas as suas interações anteriores.
@@ -108,7 +108,6 @@ O Metis oferece flexibilidade total para você usar a IA que preferir:
 | **NVIDIA NIM** | Nuvem | `meta/llama-3.2-11b-vision-instruct` | Excelente capacidade visual e precisão técnica |
 | **OpenRouter** | Nuvem | Modelos gratuitos e abertos (`openrouter/free`) | Diversidade de provedores e modelos de ponta |
 | **Ollama** | 100% Local | `qwen2.5-coder:7b`, `llama3.2-vision:11b` | Total privacidade, zero custo, funciona sem internet |
-| **G4F** | Web | `gpt-4` (Yqcloud) | Provedor comunitário experimental; disponibilidade externa pode variar |
 
 ---
 

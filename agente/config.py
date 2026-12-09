@@ -49,6 +49,9 @@ def _env_float(name: str, default: float, minimum: float = 0.0, maximum: float =
 OLLAMA_HOST = (os.getenv("OLLAMA_HOST") or "").strip() or "http://127.0.0.1:11434"
 OLLAMA_MODEL = (os.getenv("OLLAMA_MODEL") or "").strip() or "llama3.2:3b"
 DEFAULT_PROVIDER = (os.getenv("DEFAULT_PROVIDER") or "").strip().lower() or "ollama"
+# "2"/"g4f" era o G4F, removido: um .env antigo cai no Ollama.
+if DEFAULT_PROVIDER in ("2", "g4f", "web", "custom:g4f"):
+    DEFAULT_PROVIDER = "ollama"
 SEARXNG_URL = (os.getenv("SEARXNG_URL") or "").strip()
 
 # Modo voz — configuração SEPARADA do modelo de texto.
@@ -75,7 +78,6 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "meta/llama-3.2-11b-vision-instruct").strip()
 NVIDIA_MAX_TOKENS = _env_int("NVIDIA_MAX_TOKENS", 4096, minimum=256)
-G4F_MODEL = os.getenv("G4F_MODEL", "gpt-4").strip()
 # Modelos válidos da Groq (verifique https://console.groq.com/docs/models):
 # - llama-3.3-70b-versatile (recomendado, bom equilíbrio)
 # - llama-3.1-8b-instant (rápido, menos preciso)

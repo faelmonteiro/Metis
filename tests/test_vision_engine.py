@@ -4,7 +4,7 @@ Motor de visão (vision.ai_engine) e o worker da janela.
 Fixa os bugs achados na revisão da Vision:
 - analyze_stream com NVIDIA/OpenRouter/Groq/servidor customizado dava NameError
   (`image_bytes` usado onde só existia `b64_image`);
-- provedor que a Vision não atende (ex.: G4F) ia em silêncio para a NVIDIA só
+- provedor que a Vision não atende (ex.: OpenAI) ia em silêncio para a NVIDIA só
   com texto, ou devolvia resposta vazia como "Concluído";
 - erro da API virava texto da resposta ("⚠️ Erro na API (400)"), sem o motivo;
 - modelo padrão do Groq com nome inexistente;
@@ -83,10 +83,10 @@ def test_analyze_text_stream_junta_contexto_e_pedido(http, chaves):
 
 
 def test_provedor_nao_atendido_da_erro_sem_ir_para_rede(http, chaves):
-    """G4F aparece no menu, mas a Vision não fala com ele: antes respondia vazio
+    """OpenAI aparece no menu, mas a Vision não fala com ele: antes respondia vazio
     ou mandava só o texto para a NVIDIA, descartando a captura."""
-    motor = VisionAIEngine(provider="g4f", model="gpt-4o")
-    with pytest.raises(VisionEngineError, match="g4f"):
+    motor = VisionAIEngine(provider="openai", model="gpt-4o")
+    with pytest.raises(VisionEngineError, match="openai"):
         list(motor.chat_multiturn_stream([{"role": "user", "content": "oi"}], image_bytes=PNG_1X1))
     assert http["pedidos"] == []
 
@@ -179,10 +179,10 @@ def test_worker_fica_preso_a_janela(qapp):
 
 def test_worker_emite_erro_em_vez_de_resposta(qapp, monkeypatch):
     from vision.ui import ChatWorker
-    worker = ChatWorker([{"role": "user", "content": "x"}], provider="g4f")
+    worker = ChatWorker([{"role": "user", "content": "x"}], provider="openai")
     respostas, erros = [], []
     worker.finished_stream.connect(respostas.append)
     worker.error_occurred.connect(erros.append)
     worker.run()  # síncrono: sinais diretos na mesma thread
     assert respostas == []
-    assert erros and "g4f" in erros[0]
+    assert erros and "openai" in erros[0]

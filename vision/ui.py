@@ -68,7 +68,6 @@ PROVIDER_ICONS = {
     "openrouter": "🌐 OpenRouter",
     "ollama": "🦙 Ollama",
     "groq": "🚀 Groq",
-    "g4f": "🤖 G4F (Gratuito)",
     "anthropic": "🧠 Anthropic",
     "openai": "🔮 OpenAI",
 }
